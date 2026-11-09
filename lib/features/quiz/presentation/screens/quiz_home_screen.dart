@@ -90,6 +90,9 @@ class _QuizHomeScreenState extends ConsumerState<QuizHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final quiz = ref.read(quizUseCasesProvider);
+    final isOnline = ref.watch(quizNetworkStatusProvider);
+    final pendingAttempts = ref.watch(quizPendingAttemptsProvider);
+    final syncError = ref.watch(quizSyncErrorProvider);
     final subjects = quiz.subjects;
     final results = quiz.recentResults;
     final wrongQuestions = subjects
@@ -103,6 +106,41 @@ class _QuizHomeScreenState extends ConsumerState<QuizHomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (isOnline == false ||
+                  pendingAttempts > 0 ||
+                  syncError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3D6),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_upload_outlined,
+                          size: 18,
+                          color: Color(0xFF8A5A00),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            syncError ??
+                                (isOnline == false
+                                    ? 'Ngoại tuyến. Kết quả quiz sẽ đồng bộ khi có mạng.'
+                                    : '$pendingAttempts kết quả đang chờ đồng bộ.'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF684700),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               Row(
                 children: [
                   const Expanded(

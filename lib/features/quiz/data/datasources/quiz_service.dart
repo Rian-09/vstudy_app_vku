@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
 import 'quiz_local_datasource.dart';
 import '../models/quiz_models.dart';
@@ -261,20 +261,30 @@ class QuizService extends ChangeNotifier {
       subjects: remoteSubjects,
       exams: remoteExams,
     );
-    await _hydrateAttemptHistory(client);
+    await _hydrateAttemptHistory(client, localDataSource);
     notifyListeners();
   }
 
-  Future<bool> hydrateFromCache(QuizLocalDataSource localDataSource) async {
+  Future<bool> hydrateFromCache(
+    QuizLocalDataSource localDataSource, {
+    String ownerId = 'local',
+  }) async {
     final bank = await localDataSource.loadPublishedBank();
-    if (bank == null) return false;
-    subjects = bank.subjects;
-    exams = bank.exams;
+    if (bank != null) {
+      subjects = bank.subjects;
+      exams = bank.exams;
+    }
+    recentResults
+      ..clear()
+      ..addAll(await localDataSource.loadAttempts(ownerId));
     notifyListeners();
-    return true;
+    return bank != null;
   }
 
-  Future<void> _hydrateAttemptHistory(SupabaseClient client) async {
+  Future<void> _hydrateAttemptHistory(
+    SupabaseClient client,
+    QuizLocalDataSource localDataSource,
+  ) async {
     final userId = client.auth.currentUser?.id;
     if (userId == null) return;
     final rows = await client
@@ -289,6 +299,7 @@ class QuizService extends ChangeNotifier {
       if (completedAt == null) continue;
       remoteResults.add(
         QuizResult(
+          attemptId: row['id'] as String,
           examId: row['quiz_id'] as String,
           correctCount: (row['correct_count'] as num?)?.toInt() ?? 0,
           wrongCount: (row['wrong_count'] as num?)?.toInt() ?? 0,
@@ -301,9 +312,24 @@ class QuizService extends ChangeNotifier {
         ),
       );
     }
+    for (final result in remoteResults) {
+      await localDataSource.saveRemoteAttempt(
+        ownerId: userId,
+        result: result,
+        quizId: result.examId,
+      );
+    }
+    final localResults = await localDataSource.loadAttempts(userId);
+    final resultsById = <String, QuizResult>{
+      for (final result in remoteResults)
+        if (result.attemptId != null) result.attemptId!: result,
+      for (final result in localResults)
+        if (result.attemptId != null) result.attemptId!: result,
+    };
     recentResults
       ..clear()
-      ..addAll(remoteResults);
+      ..addAll(resultsById.values)
+      ..sort((first, second) => second.completedAt.compareTo(first.completedAt));
   }
 
   static String _subjectImage(String code) => switch (code) {
@@ -445,63 +471,13 @@ class QuizService extends ChangeNotifier {
       durationSeconds: elapsedSeconds,
       topicCorrectCounts: Map.unmodifiable(topicCorrectCounts),
       topicTotalCounts: Map.unmodifiable(topicTotalCounts),
+      attemptId: const Uuid().v4(),
     );
     _lastResult = result;
     recentResults.insert(0, result);
-    unawaited(_persistResult(result, exam));
     notifyListeners();
     return result;
   }
-
-  Future<void> _persistResult(QuizResult result, Exam exam) async {
-    try {
-      final client = Supabase.instance.client;
-      final userId = client.auth.currentUser?.id;
-      if (userId == null || !_isUuid(exam.id)) return;
-
-      final attempt = await client
-          .from('quiz_attempts')
-          .insert({
-            'owner_id': userId,
-            'quiz_id': exam.id,
-            'started_at': (_startedAt ?? result.completedAt)
-                .toUtc()
-                .toIso8601String(),
-            'completed_at': result.completedAt.toUtc().toIso8601String(),
-            'score': result.score,
-            'correct_count': result.correctCount,
-            'wrong_count': result.wrongCount,
-            'skipped_count': result.skippedCount,
-            'duration_seconds': result.durationSeconds,
-          })
-          .select('id')
-          .single();
-      final attemptId = attempt['id'] as String;
-      final answers = <Map<String, dynamic>>[];
-      for (var index = 0; index < exam.questions.length; index++) {
-        final answer = index < result.answers.length
-            ? result.answers[index]
-            : null;
-        answers.add({
-          'attempt_id': attemptId,
-          'question_id': exam.questions[index].id,
-          'selected_option_index': answer,
-          'is_correct': answer == null
-              ? null
-              : answer == exam.questions[index].correctIndex,
-        });
-      }
-      if (answers.isNotEmpty) {
-        await client.from('attempt_answers').insert(answers);
-      }
-    } catch (_) {
-      // The local result remains available when the network is unavailable.
-    }
-  }
-
-  static bool _isUuid(String value) => RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
-  ).hasMatch(value);
 
   /// Starts a deterministic mock exam created by the AI assistant.
   /// The generated exam intentionally uses the existing question bank so the

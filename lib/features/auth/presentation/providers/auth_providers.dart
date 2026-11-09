@@ -62,7 +62,13 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
     );
     state = result.fold(
       (failure) => AsyncError(failure.message, StackTrace.current),
-      AsyncData.new,
+      (user) {
+        if (user != null) {
+          _hydrateQuizBank();
+          _hydrateDocuments();
+        }
+        return AsyncData(user);
+      },
     );
   }
 
@@ -96,15 +102,28 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
     final localDataSource = QuizLocalDataSource(
       _ref.read(appDatabaseProvider),
     );
+    const url = String.fromEnvironment('SUPABASE_URL');
+    const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+    final client = url.isNotEmpty && anonKey.isNotEmpty
+        ? Supabase.instance.client
+        : null;
     try {
-      if (Supabase.instance.client.auth.currentUser != null) {
+      if (client?.auth.currentUser != null) {
         await QuizService.instance.hydrateFromSupabase(
-          Supabase.instance.client,
+          client!,
           localDataSource: localDataSource,
+        );
+      } else {
+        await QuizService.instance.hydrateFromCache(
+          localDataSource,
+          ownerId: client?.auth.currentUser?.id ?? 'local',
         );
       }
     } catch (_) {
-      await QuizService.instance.hydrateFromCache(localDataSource);
+      await QuizService.instance.hydrateFromCache(
+        localDataSource,
+        ownerId: client?.auth.currentUser?.id ?? 'local',
+      );
     }
   }
 

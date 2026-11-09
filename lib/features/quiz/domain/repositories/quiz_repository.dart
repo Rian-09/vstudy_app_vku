@@ -22,5 +22,5 @@ abstract interface class QuizRepository {
   bool checkCurrentAnswer();
   void goToQuestion(int index);
   bool nextQuestion();
-  QuizResult submitQuiz({DateTime? completedAt});
+  Future<QuizResult> submitQuiz({DateTime? completedAt});
 }

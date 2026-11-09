@@ -1640,6 +1640,430 @@ class CachedQuizBanksCompanion extends UpdateCompanion<CachedQuizBank> {
   }
 }
 
+class $CachedQuizAttemptsTable extends CachedQuizAttempts
+    with TableInfo<$CachedQuizAttemptsTable, CachedQuizAttempt> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedQuizAttemptsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _attemptIdMeta = const VerificationMeta(
+    'attemptId',
+  );
+  @override
+  late final GeneratedColumn<String> attemptId = GeneratedColumn<String>(
+    'attempt_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
+    'owner_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _quizIdMeta = const VerificationMeta('quizId');
+  @override
+  late final GeneratedColumn<String> quizId = GeneratedColumn<String>(
+    'quiz_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _resultJsonMeta = const VerificationMeta(
+    'resultJson',
+  );
+  @override
+  late final GeneratedColumn<String> resultJson = GeneratedColumn<String>(
+    'result_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta(
+    'syncStatus',
+  );
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    attemptId,
+    ownerId,
+    quizId,
+    resultJson,
+    updatedAt,
+    syncStatus,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_quiz_attempts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedQuizAttempt> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('attempt_id')) {
+      context.handle(
+        _attemptIdMeta,
+        attemptId.isAcceptableOrUnknown(data['attempt_id']!, _attemptIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_attemptIdMeta);
+    }
+    if (data.containsKey('owner_id')) {
+      context.handle(
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerIdMeta);
+    }
+    if (data.containsKey('quiz_id')) {
+      context.handle(
+        _quizIdMeta,
+        quizId.isAcceptableOrUnknown(data['quiz_id']!, _quizIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_quizIdMeta);
+    }
+    if (data.containsKey('result_json')) {
+      context.handle(
+        _resultJsonMeta,
+        resultJson.isAcceptableOrUnknown(data['result_json']!, _resultJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_resultJsonMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+        _syncStatusMeta,
+        syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_syncStatusMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {attemptId};
+  @override
+  CachedQuizAttempt map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedQuizAttempt(
+      attemptId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}attempt_id'],
+      )!,
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      )!,
+      quizId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quiz_id'],
+      )!,
+      resultJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}result_json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      syncStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_status'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedQuizAttemptsTable createAlias(String alias) {
+    return $CachedQuizAttemptsTable(attachedDatabase, alias);
+  }
+}
+
+class CachedQuizAttempt extends DataClass
+    implements Insertable<CachedQuizAttempt> {
+  final String attemptId;
+  final String ownerId;
+  final String quizId;
+  final String resultJson;
+  final DateTime updatedAt;
+  final String syncStatus;
+  const CachedQuizAttempt({
+    required this.attemptId,
+    required this.ownerId,
+    required this.quizId,
+    required this.resultJson,
+    required this.updatedAt,
+    required this.syncStatus,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['attempt_id'] = Variable<String>(attemptId);
+    map['owner_id'] = Variable<String>(ownerId);
+    map['quiz_id'] = Variable<String>(quizId);
+    map['result_json'] = Variable<String>(resultJson);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['sync_status'] = Variable<String>(syncStatus);
+    return map;
+  }
+
+  CachedQuizAttemptsCompanion toCompanion(bool nullToAbsent) {
+    return CachedQuizAttemptsCompanion(
+      attemptId: Value(attemptId),
+      ownerId: Value(ownerId),
+      quizId: Value(quizId),
+      resultJson: Value(resultJson),
+      updatedAt: Value(updatedAt),
+      syncStatus: Value(syncStatus),
+    );
+  }
+
+  factory CachedQuizAttempt.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedQuizAttempt(
+      attemptId: serializer.fromJson<String>(json['attemptId']),
+      ownerId: serializer.fromJson<String>(json['ownerId']),
+      quizId: serializer.fromJson<String>(json['quizId']),
+      resultJson: serializer.fromJson<String>(json['resultJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'attemptId': serializer.toJson<String>(attemptId),
+      'ownerId': serializer.toJson<String>(ownerId),
+      'quizId': serializer.toJson<String>(quizId),
+      'resultJson': serializer.toJson<String>(resultJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+    };
+  }
+
+  CachedQuizAttempt copyWith({
+    String? attemptId,
+    String? ownerId,
+    String? quizId,
+    String? resultJson,
+    DateTime? updatedAt,
+    String? syncStatus,
+  }) => CachedQuizAttempt(
+    attemptId: attemptId ?? this.attemptId,
+    ownerId: ownerId ?? this.ownerId,
+    quizId: quizId ?? this.quizId,
+    resultJson: resultJson ?? this.resultJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+    syncStatus: syncStatus ?? this.syncStatus,
+  );
+  CachedQuizAttempt copyWithCompanion(CachedQuizAttemptsCompanion data) {
+    return CachedQuizAttempt(
+      attemptId: data.attemptId.present ? data.attemptId.value : this.attemptId,
+      ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
+      quizId: data.quizId.present ? data.quizId.value : this.quizId,
+      resultJson: data.resultJson.present
+          ? data.resultJson.value
+          : this.resultJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedQuizAttempt(')
+          ..write('attemptId: $attemptId, ')
+          ..write('ownerId: $ownerId, ')
+          ..write('quizId: $quizId, ')
+          ..write('resultJson: $resultJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('syncStatus: $syncStatus')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    attemptId,
+    ownerId,
+    quizId,
+    resultJson,
+    updatedAt,
+    syncStatus,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedQuizAttempt &&
+          other.attemptId == this.attemptId &&
+          other.ownerId == this.ownerId &&
+          other.quizId == this.quizId &&
+          other.resultJson == this.resultJson &&
+          other.updatedAt == this.updatedAt &&
+          other.syncStatus == this.syncStatus);
+}
+
+class CachedQuizAttemptsCompanion extends UpdateCompanion<CachedQuizAttempt> {
+  final Value<String> attemptId;
+  final Value<String> ownerId;
+  final Value<String> quizId;
+  final Value<String> resultJson;
+  final Value<DateTime> updatedAt;
+  final Value<String> syncStatus;
+  final Value<int> rowid;
+  const CachedQuizAttemptsCompanion({
+    this.attemptId = const Value.absent(),
+    this.ownerId = const Value.absent(),
+    this.quizId = const Value.absent(),
+    this.resultJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedQuizAttemptsCompanion.insert({
+    required String attemptId,
+    required String ownerId,
+    required String quizId,
+    required String resultJson,
+    required DateTime updatedAt,
+    required String syncStatus,
+    this.rowid = const Value.absent(),
+  }) : attemptId = Value(attemptId),
+       ownerId = Value(ownerId),
+       quizId = Value(quizId),
+       resultJson = Value(resultJson),
+       updatedAt = Value(updatedAt),
+       syncStatus = Value(syncStatus);
+  static Insertable<CachedQuizAttempt> custom({
+    Expression<String>? attemptId,
+    Expression<String>? ownerId,
+    Expression<String>? quizId,
+    Expression<String>? resultJson,
+    Expression<DateTime>? updatedAt,
+    Expression<String>? syncStatus,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (attemptId != null) 'attempt_id': attemptId,
+      if (ownerId != null) 'owner_id': ownerId,
+      if (quizId != null) 'quiz_id': quizId,
+      if (resultJson != null) 'result_json': resultJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedQuizAttemptsCompanion copyWith({
+    Value<String>? attemptId,
+    Value<String>? ownerId,
+    Value<String>? quizId,
+    Value<String>? resultJson,
+    Value<DateTime>? updatedAt,
+    Value<String>? syncStatus,
+    Value<int>? rowid,
+  }) {
+    return CachedQuizAttemptsCompanion(
+      attemptId: attemptId ?? this.attemptId,
+      ownerId: ownerId ?? this.ownerId,
+      quizId: quizId ?? this.quizId,
+      resultJson: resultJson ?? this.resultJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+      syncStatus: syncStatus ?? this.syncStatus,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (attemptId.present) {
+      map['attempt_id'] = Variable<String>(attemptId.value);
+    }
+    if (ownerId.present) {
+      map['owner_id'] = Variable<String>(ownerId.value);
+    }
+    if (quizId.present) {
+      map['quiz_id'] = Variable<String>(quizId.value);
+    }
+    if (resultJson.present) {
+      map['result_json'] = Variable<String>(resultJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedQuizAttemptsCompanion(')
+          ..write('attemptId: $attemptId, ')
+          ..write('ownerId: $ownerId, ')
+          ..write('quizId: $quizId, ')
+          ..write('resultJson: $resultJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1653,6 +2077,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $CachedQuizBanksTable cachedQuizBanks = $CachedQuizBanksTable(
     this,
   );
+  late final $CachedQuizAttemptsTable cachedQuizAttempts =
+      $CachedQuizAttemptsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1662,6 +2088,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedScheduleEvents,
     pendingSyncOperations,
     cachedQuizBanks,
+    cachedQuizAttempts,
   ];
 }
 
@@ -2620,6 +3047,253 @@ typedef $$CachedQuizBanksTableProcessedTableManager =
       CachedQuizBank,
       PrefetchHooks Function()
     >;
+typedef $$CachedQuizAttemptsTableCreateCompanionBuilder =
+    CachedQuizAttemptsCompanion Function({
+      required String attemptId,
+      required String ownerId,
+      required String quizId,
+      required String resultJson,
+      required DateTime updatedAt,
+      required String syncStatus,
+      Value<int> rowid,
+    });
+typedef $$CachedQuizAttemptsTableUpdateCompanionBuilder =
+    CachedQuizAttemptsCompanion Function({
+      Value<String> attemptId,
+      Value<String> ownerId,
+      Value<String> quizId,
+      Value<String> resultJson,
+      Value<DateTime> updatedAt,
+      Value<String> syncStatus,
+      Value<int> rowid,
+    });
+
+class $$CachedQuizAttemptsTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedQuizAttemptsTable> {
+  $$CachedQuizAttemptsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get attemptId => $composableBuilder(
+    column: $table.attemptId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quizId => $composableBuilder(
+    column: $table.quizId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resultJson => $composableBuilder(
+    column: $table.resultJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedQuizAttemptsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedQuizAttemptsTable> {
+  $$CachedQuizAttemptsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get attemptId => $composableBuilder(
+    column: $table.attemptId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get quizId => $composableBuilder(
+    column: $table.quizId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get resultJson => $composableBuilder(
+    column: $table.resultJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedQuizAttemptsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedQuizAttemptsTable> {
+  $$CachedQuizAttemptsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get attemptId =>
+      $composableBuilder(column: $table.attemptId, builder: (column) => column);
+
+  GeneratedColumn<String> get ownerId =>
+      $composableBuilder(column: $table.ownerId, builder: (column) => column);
+
+  GeneratedColumn<String> get quizId =>
+      $composableBuilder(column: $table.quizId, builder: (column) => column);
+
+  GeneratedColumn<String> get resultJson => $composableBuilder(
+    column: $table.resultJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => column,
+  );
+}
+
+class $$CachedQuizAttemptsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedQuizAttemptsTable,
+          CachedQuizAttempt,
+          $$CachedQuizAttemptsTableFilterComposer,
+          $$CachedQuizAttemptsTableOrderingComposer,
+          $$CachedQuizAttemptsTableAnnotationComposer,
+          $$CachedQuizAttemptsTableCreateCompanionBuilder,
+          $$CachedQuizAttemptsTableUpdateCompanionBuilder,
+          (
+            CachedQuizAttempt,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedQuizAttemptsTable,
+              CachedQuizAttempt
+            >,
+          ),
+          CachedQuizAttempt,
+          PrefetchHooks Function()
+        > {
+  $$CachedQuizAttemptsTableTableManager(
+    _$AppDatabase db,
+    $CachedQuizAttemptsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedQuizAttemptsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedQuizAttemptsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CachedQuizAttemptsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> attemptId = const Value.absent(),
+                Value<String> ownerId = const Value.absent(),
+                Value<String> quizId = const Value.absent(),
+                Value<String> resultJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedQuizAttemptsCompanion(
+                attemptId: attemptId,
+                ownerId: ownerId,
+                quizId: quizId,
+                resultJson: resultJson,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String attemptId,
+                required String ownerId,
+                required String quizId,
+                required String resultJson,
+                required DateTime updatedAt,
+                required String syncStatus,
+                Value<int> rowid = const Value.absent(),
+              }) => CachedQuizAttemptsCompanion.insert(
+                attemptId: attemptId,
+                ownerId: ownerId,
+                quizId: quizId,
+                resultJson: resultJson,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedQuizAttemptsTable, CachedQuizAttempt>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedQuizAttemptsTable,
+                    CachedQuizAttempt
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedQuizAttemptsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedQuizAttemptsTable,
+      CachedQuizAttempt,
+      $$CachedQuizAttemptsTableFilterComposer,
+      $$CachedQuizAttemptsTableOrderingComposer,
+      $$CachedQuizAttemptsTableAnnotationComposer,
+      $$CachedQuizAttemptsTableCreateCompanionBuilder,
+      $$CachedQuizAttemptsTableUpdateCompanionBuilder,
+      (
+        CachedQuizAttempt,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedQuizAttemptsTable,
+          CachedQuizAttempt
+        >,
+      ),
+      CachedQuizAttempt,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2632,4 +3306,6 @@ class $AppDatabaseManager {
       $$PendingSyncOperationsTableTableManager(_db, _db.pendingSyncOperations);
   $$CachedQuizBanksTableTableManager get cachedQuizBanks =>
       $$CachedQuizBanksTableTableManager(_db, _db.cachedQuizBanks);
+  $$CachedQuizAttemptsTableTableManager get cachedQuizAttempts =>
+      $$CachedQuizAttemptsTableTableManager(_db, _db.cachedQuizAttempts);
 }

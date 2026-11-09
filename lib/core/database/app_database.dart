@@ -48,12 +48,25 @@ class CachedQuizBanks extends Table {
   Set<Column<Object>> get primaryKey => {bankId};
 }
 
+class CachedQuizAttempts extends Table {
+  TextColumn get attemptId => text()();
+  TextColumn get ownerId => text()();
+  TextColumn get quizId => text()();
+  TextColumn get resultJson => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+  TextColumn get syncStatus => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {attemptId};
+}
+
 @DriftDatabase(
   tables: [
     OfflineDocuments,
     CachedScheduleEvents,
     PendingSyncOperations,
     CachedQuizBanks,
+    CachedQuizAttempts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -70,7 +83,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -85,6 +98,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 4) {
         await m.createTable(cachedQuizBanks);
+      }
+      if (from < 5) {
+        await m.createTable(cachedQuizAttempts);
       }
     },
   );
@@ -129,4 +145,27 @@ class AppDatabase extends _$AppDatabase {
       updatedAt: DateTime.now(),
     ),
   );
+
+  Future<void> saveCachedQuizAttempt({
+    required String attemptId,
+    required String ownerId,
+    required String quizId,
+    required String resultJson,
+    required DateTime updatedAt,
+    required String syncStatus,
+  }) => into(cachedQuizAttempts).insertOnConflictUpdate(
+    CachedQuizAttemptsCompanion.insert(
+      attemptId: attemptId,
+      ownerId: ownerId,
+      quizId: quizId,
+      resultJson: resultJson,
+      updatedAt: updatedAt,
+      syncStatus: syncStatus,
+    ),
+  );
+
+  Future<List<CachedQuizAttempt>> getCachedQuizAttempts(String ownerId) =>
+      (select(cachedQuizAttempts)
+        ..where((attempt) => attempt.ownerId.equals(ownerId))
+        ..orderBy([(attempt) => OrderingTerm.desc(attempt.updatedAt)])).get();
 }

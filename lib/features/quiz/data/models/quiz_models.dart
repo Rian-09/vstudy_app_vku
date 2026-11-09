@@ -111,6 +111,7 @@ class QuizResult {
     this.durationSeconds = 0,
     this.topicCorrectCounts = const {},
     this.topicTotalCounts = const {},
+    this.attemptId,
   });
 
   final String examId;
@@ -125,6 +126,7 @@ class QuizResult {
   final int durationSeconds;
   final Map<String, int> topicCorrectCounts;
   final Map<String, int> topicTotalCounts;
+  final String? attemptId;
 }
 
 @immutable

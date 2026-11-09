@@ -39,6 +39,7 @@ class _QuizPlayScreenState extends ConsumerState<QuizPlayScreen> {
   int get _questionCount => _exam.questions.length;
   int get _currentIndex => _quiz.currentQuestionIndex;
   bool get _isLastQuestion => _currentIndex == _questionCount - 1;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -53,7 +54,7 @@ class _QuizPlayScreenState extends ConsumerState<QuizPlayScreen> {
           setState(() => _remainingSeconds = 0);
           _timer?.cancel();
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _submitQuiz();
+            if (mounted) unawaited(_submitQuiz());
           });
         } else {
           setState(() => _remainingSeconds--);
@@ -104,12 +105,26 @@ class _QuizPlayScreenState extends ConsumerState<QuizPlayScreen> {
           : 'Không tính giờ',
     );
     _isShowingSubmit = false;
-    if (shouldSubmit == true && mounted) _submitQuiz();
+    if (shouldSubmit == true && mounted) await _submitQuiz();
   }
 
-  void _submitQuiz() {
+  Future<void> _submitQuiz() async {
+    if (_isSubmitting) return;
+    _isSubmitting = true;
     _timer?.cancel();
-    final result = _quiz.submitQuiz();
+    late final QuizResult result;
+    try {
+      result = await _quiz.submitQuiz();
+    } catch (error) {
+      _isSubmitting = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể lưu kết quả: $error')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/quiz/result'),
