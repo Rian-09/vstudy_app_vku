@@ -1,29 +1,38 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/database/app_database.dart';
+import '../../domain/entities/offline_pdf.dart';
 
 class DocumentLocalDataSource {
   const DocumentLocalDataSource(this._database);
 
   final AppDatabase _database;
 
-  Future<String?> findPdfPath(String documentId) async {
+  Future<OfflinePdf?> findPdf(String documentId) async {
     final cached = await _database.findOfflineDocument(documentId);
     if (cached == null) return null;
 
+    if (kIsWeb && cached.fileBytes != null) {
+      return OfflinePdf(bytes: cached.fileBytes);
+    }
+
+    if (cached.localPath.isEmpty) {
+      await _database.removeOfflineDocument(documentId);
+      return null;
+    }
     if (await File(cached.localPath).exists()) {
-      return cached.localPath;
+      return OfflinePdf(filePath: cached.localPath);
     }
 
     await _database.removeOfflineDocument(documentId);
     return null;
   }
 
-  Future<String> savePdf({
+  Future<OfflinePdf> savePdf({
     required String documentId,
     required String title,
     required Uint8List bytes,
@@ -31,6 +40,16 @@ class DocumentLocalDataSource {
     if (bytes.length < 5 ||
         String.fromCharCodes(bytes.take(5)) != '%PDF-') {
       throw const FormatException('Tệp tải về không phải là PDF hợp lệ.');
+    }
+
+    if (kIsWeb) {
+      await _database.saveOfflineDocument(
+        documentId: documentId,
+        title: title,
+        localPath: '',
+        fileBytes: bytes,
+      );
+      return OfflinePdf(bytes: bytes);
     }
 
     final appDirectory = await getApplicationSupportDirectory();
@@ -54,6 +73,7 @@ class DocumentLocalDataSource {
         documentId: documentId,
         title: title,
         localPath: file.path,
+        fileBytes: null,
       );
     } catch (_) {
       if (await file.exists()) {
@@ -62,6 +82,6 @@ class DocumentLocalDataSource {
       rethrow;
     }
 
-    return file.path;
+    return OfflinePdf(filePath: file.path);
   }
 }

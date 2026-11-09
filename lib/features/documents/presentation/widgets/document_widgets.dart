@@ -623,10 +623,10 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
       _downloadError = null;
     });
     try {
-      final localPath = await ref
+      final offlinePdf = await ref
           .read(downloadDocumentUseCaseProvider)
           .call(widget.document.id);
-      if (mounted) Navigator.of(context).pop(localPath);
+      if (mounted) Navigator.of(context).pop(offlinePdf);
     } catch (error) {
       if (!mounted) return;
       setState(() {

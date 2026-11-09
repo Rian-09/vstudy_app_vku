@@ -1,3 +1,4 @@
+import '../entities/offline_pdf.dart';
 import '../repositories/document_repository.dart';
 
 class GetOfflineDocumentPathUseCase {
@@ -5,6 +6,6 @@ class GetOfflineDocumentPathUseCase {
 
   final DocumentRepositoryContract _repository;
 
-  Future<String?> call(String documentId) =>
-      _repository.getOfflinePdfPath(documentId);
+  Future<OfflinePdf?> call(String documentId) =>
+      _repository.getOfflinePdf(documentId);
 }

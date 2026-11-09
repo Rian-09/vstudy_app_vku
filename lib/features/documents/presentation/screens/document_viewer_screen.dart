@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfx/pdfx.dart';
 
+import 'package:flutter_application_1/features/documents/domain/entities/offline_pdf.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
@@ -52,33 +53,36 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   }
 
   Future<void> _restoreOfflinePdf() async {
-    final path = await ref
+    final offlinePdf = await ref
         .read(getOfflineDocumentPathUseCaseProvider)
         .call(widget.documentId);
-    if (path != null && mounted) {
-      _setOfflinePdf(path);
+    if (offlinePdf != null && mounted) {
+      _setOfflinePdf(offlinePdf);
     }
   }
 
-  void _setOfflinePdf(String path) {
+  void _setOfflinePdf(OfflinePdf offlinePdf) {
     _pdfController?.dispose();
     setState(() {
-      _pdfController = PdfControllerPinch(document: PdfDocument.openFile(path));
+      final pdf = offlinePdf.bytes != null
+          ? PdfDocument.openData(offlinePdf.bytes!)
+          : PdfDocument.openFile(offlinePdf.filePath!);
+      _pdfController = PdfControllerPinch(document: pdf);
     });
   }
 
   Future<void> _startDownload() async {
     final document = _document;
-    final localPath = await showModalBottomSheet<String>(
+    final offlinePdf = await showModalBottomSheet<OfflinePdf>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => DownloadSheet(document: document),
     );
-    if (localPath == null || !mounted) return;
+    if (offlinePdf == null || !mounted) return;
 
-    _setOfflinePdf(localPath);
+    _setOfflinePdf(offlinePdf);
     await showDialog<void>(
       context: context,
       barrierDismissible: false,

@@ -1,4 +1,5 @@
 import '../../domain/repositories/document_repository.dart';
+import '../../domain/entities/offline_pdf.dart';
 import '../datasources/document_local_datasource.dart';
 import '../datasources/document_remote_datasource.dart';
 import '../models/document.dart';
@@ -24,7 +25,7 @@ class DocumentRepositoryImpl implements DocumentRepositoryContract {
   StudyDocument? findById(String id) => _dataSource.findById(id);
 
   @override
-  Future<String> downloadPdf(String id) async {
+  Future<OfflinePdf> downloadPdf(String id) async {
     final document = _dataSource.findById(id);
     if (document == null) {
       throw StateError('Không tìm thấy tài liệu cần tải.');
@@ -38,8 +39,8 @@ class DocumentRepositoryImpl implements DocumentRepositoryContract {
       throw StateError('Tài liệu này chưa có tệp PDF trên hệ thống.');
     }
 
-    final cachedPath = await _localDataSource.findPdfPath(id);
-    if (cachedPath != null) return cachedPath;
+    final cachedPdf = await _localDataSource.findPdf(id);
+    if (cachedPdf != null) return cachedPdf;
 
     final bytes = await _remoteDataSource.downloadPublishedPdf(filePath);
     return _localDataSource.savePdf(
@@ -50,8 +51,7 @@ class DocumentRepositoryImpl implements DocumentRepositoryContract {
   }
 
   @override
-  Future<String?> getOfflinePdfPath(String id) =>
-      _localDataSource.findPdfPath(id);
+  Future<OfflinePdf?> getOfflinePdf(String id) => _localDataSource.findPdf(id);
 
   @override
   void markDownloaded(String id) => _dataSource.markDownloaded(id);

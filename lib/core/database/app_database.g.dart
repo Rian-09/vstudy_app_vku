@@ -40,6 +40,17 @@ class $OfflineDocumentsTable extends OfflineDocuments
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _fileBytesMeta = const VerificationMeta(
+    'fileBytes',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> fileBytes = GeneratedColumn<Uint8List>(
+    'file_bytes',
+    aliasedName,
+    true,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _downloadedAtMeta = const VerificationMeta(
     'downloadedAt',
   );
@@ -56,6 +67,7 @@ class $OfflineDocumentsTable extends OfflineDocuments
     documentId,
     title,
     localPath,
+    fileBytes,
     downloadedAt,
   ];
   @override
@@ -94,6 +106,12 @@ class $OfflineDocumentsTable extends OfflineDocuments
     } else if (isInserting) {
       context.missing(_localPathMeta);
     }
+    if (data.containsKey('file_bytes')) {
+      context.handle(
+        _fileBytesMeta,
+        fileBytes.isAcceptableOrUnknown(data['file_bytes']!, _fileBytesMeta),
+      );
+    }
     if (data.containsKey('downloaded_at')) {
       context.handle(
         _downloadedAtMeta,
@@ -126,6 +144,10 @@ class $OfflineDocumentsTable extends OfflineDocuments
         DriftSqlType.string,
         data['${effectivePrefix}local_path'],
       )!,
+      fileBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}file_bytes'],
+      ),
       downloadedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}downloaded_at'],
@@ -143,11 +165,13 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
   final String documentId;
   final String title;
   final String localPath;
+  final Uint8List? fileBytes;
   final DateTime downloadedAt;
   const OfflineDocument({
     required this.documentId,
     required this.title,
     required this.localPath,
+    this.fileBytes,
     required this.downloadedAt,
   });
   @override
@@ -156,6 +180,9 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
     map['document_id'] = Variable<String>(documentId);
     map['title'] = Variable<String>(title);
     map['local_path'] = Variable<String>(localPath);
+    if (!nullToAbsent || fileBytes != null) {
+      map['file_bytes'] = Variable<Uint8List>(fileBytes);
+    }
     map['downloaded_at'] = Variable<DateTime>(downloadedAt);
     return map;
   }
@@ -165,6 +192,9 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
       documentId: Value(documentId),
       title: Value(title),
       localPath: Value(localPath),
+      fileBytes: fileBytes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fileBytes),
       downloadedAt: Value(downloadedAt),
     );
   }
@@ -178,6 +208,7 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
       documentId: serializer.fromJson<String>(json['documentId']),
       title: serializer.fromJson<String>(json['title']),
       localPath: serializer.fromJson<String>(json['localPath']),
+      fileBytes: serializer.fromJson<Uint8List?>(json['fileBytes']),
       downloadedAt: serializer.fromJson<DateTime>(json['downloadedAt']),
     );
   }
@@ -188,6 +219,7 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
       'documentId': serializer.toJson<String>(documentId),
       'title': serializer.toJson<String>(title),
       'localPath': serializer.toJson<String>(localPath),
+      'fileBytes': serializer.toJson<Uint8List?>(fileBytes),
       'downloadedAt': serializer.toJson<DateTime>(downloadedAt),
     };
   }
@@ -196,11 +228,13 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
     String? documentId,
     String? title,
     String? localPath,
+    Value<Uint8List?> fileBytes = const Value.absent(),
     DateTime? downloadedAt,
   }) => OfflineDocument(
     documentId: documentId ?? this.documentId,
     title: title ?? this.title,
     localPath: localPath ?? this.localPath,
+    fileBytes: fileBytes.present ? fileBytes.value : this.fileBytes,
     downloadedAt: downloadedAt ?? this.downloadedAt,
   );
   OfflineDocument copyWithCompanion(OfflineDocumentsCompanion data) {
@@ -210,6 +244,7 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
           : this.documentId,
       title: data.title.present ? data.title.value : this.title,
       localPath: data.localPath.present ? data.localPath.value : this.localPath,
+      fileBytes: data.fileBytes.present ? data.fileBytes.value : this.fileBytes,
       downloadedAt: data.downloadedAt.present
           ? data.downloadedAt.value
           : this.downloadedAt,
@@ -222,13 +257,20 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
           ..write('documentId: $documentId, ')
           ..write('title: $title, ')
           ..write('localPath: $localPath, ')
+          ..write('fileBytes: $fileBytes, ')
           ..write('downloadedAt: $downloadedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(documentId, title, localPath, downloadedAt);
+  int get hashCode => Object.hash(
+    documentId,
+    title,
+    localPath,
+    $driftBlobEquality.hash(fileBytes),
+    downloadedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -236,6 +278,7 @@ class OfflineDocument extends DataClass implements Insertable<OfflineDocument> {
           other.documentId == this.documentId &&
           other.title == this.title &&
           other.localPath == this.localPath &&
+          $driftBlobEquality.equals(other.fileBytes, this.fileBytes) &&
           other.downloadedAt == this.downloadedAt);
 }
 
@@ -243,12 +286,14 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
   final Value<String> documentId;
   final Value<String> title;
   final Value<String> localPath;
+  final Value<Uint8List?> fileBytes;
   final Value<DateTime> downloadedAt;
   final Value<int> rowid;
   const OfflineDocumentsCompanion({
     this.documentId = const Value.absent(),
     this.title = const Value.absent(),
     this.localPath = const Value.absent(),
+    this.fileBytes = const Value.absent(),
     this.downloadedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -256,6 +301,7 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
     required String documentId,
     required String title,
     required String localPath,
+    this.fileBytes = const Value.absent(),
     required DateTime downloadedAt,
     this.rowid = const Value.absent(),
   }) : documentId = Value(documentId),
@@ -266,6 +312,7 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
     Expression<String>? documentId,
     Expression<String>? title,
     Expression<String>? localPath,
+    Expression<Uint8List>? fileBytes,
     Expression<DateTime>? downloadedAt,
     Expression<int>? rowid,
   }) {
@@ -273,6 +320,7 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
       if (documentId != null) 'document_id': documentId,
       if (title != null) 'title': title,
       if (localPath != null) 'local_path': localPath,
+      if (fileBytes != null) 'file_bytes': fileBytes,
       if (downloadedAt != null) 'downloaded_at': downloadedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -282,6 +330,7 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
     Value<String>? documentId,
     Value<String>? title,
     Value<String>? localPath,
+    Value<Uint8List?>? fileBytes,
     Value<DateTime>? downloadedAt,
     Value<int>? rowid,
   }) {
@@ -289,6 +338,7 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
       documentId: documentId ?? this.documentId,
       title: title ?? this.title,
       localPath: localPath ?? this.localPath,
+      fileBytes: fileBytes ?? this.fileBytes,
       downloadedAt: downloadedAt ?? this.downloadedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -306,6 +356,9 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
     if (localPath.present) {
       map['local_path'] = Variable<String>(localPath.value);
     }
+    if (fileBytes.present) {
+      map['file_bytes'] = Variable<Uint8List>(fileBytes.value);
+    }
     if (downloadedAt.present) {
       map['downloaded_at'] = Variable<DateTime>(downloadedAt.value);
     }
@@ -321,6 +374,7 @@ class OfflineDocumentsCompanion extends UpdateCompanion<OfflineDocument> {
           ..write('documentId: $documentId, ')
           ..write('title: $title, ')
           ..write('localPath: $localPath, ')
+          ..write('fileBytes: $fileBytes, ')
           ..write('downloadedAt: $downloadedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -1340,6 +1394,7 @@ typedef $$OfflineDocumentsTableCreateCompanionBuilder =
       required String documentId,
       required String title,
       required String localPath,
+      Value<Uint8List?> fileBytes,
       required DateTime downloadedAt,
       Value<int> rowid,
     });
@@ -1348,6 +1403,7 @@ typedef $$OfflineDocumentsTableUpdateCompanionBuilder =
       Value<String> documentId,
       Value<String> title,
       Value<String> localPath,
+      Value<Uint8List?> fileBytes,
       Value<DateTime> downloadedAt,
       Value<int> rowid,
     });
@@ -1373,6 +1429,11 @@ class $$OfflineDocumentsTableFilterComposer
 
   ColumnFilters<String> get localPath => $composableBuilder(
     column: $table.localPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get fileBytes => $composableBuilder(
+    column: $table.fileBytes,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1406,6 +1467,11 @@ class $$OfflineDocumentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<Uint8List> get fileBytes => $composableBuilder(
+    column: $table.fileBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get downloadedAt => $composableBuilder(
     column: $table.downloadedAt,
     builder: (column) => ColumnOrderings(column),
@@ -1431,6 +1497,9 @@ class $$OfflineDocumentsTableAnnotationComposer
 
   GeneratedColumn<String> get localPath =>
       $composableBuilder(column: $table.localPath, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get fileBytes =>
+      $composableBuilder(column: $table.fileBytes, builder: (column) => column);
 
   GeneratedColumn<DateTime> get downloadedAt => $composableBuilder(
     column: $table.downloadedAt,
@@ -1478,12 +1547,14 @@ class $$OfflineDocumentsTableTableManager
                 Value<String> documentId = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String> localPath = const Value.absent(),
+                Value<Uint8List?> fileBytes = const Value.absent(),
                 Value<DateTime> downloadedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OfflineDocumentsCompanion(
                 documentId: documentId,
                 title: title,
                 localPath: localPath,
+                fileBytes: fileBytes,
                 downloadedAt: downloadedAt,
                 rowid: rowid,
               ),
@@ -1492,12 +1563,14 @@ class $$OfflineDocumentsTableTableManager
                 required String documentId,
                 required String title,
                 required String localPath,
+                Value<Uint8List?> fileBytes = const Value.absent(),
                 required DateTime downloadedAt,
                 Value<int> rowid = const Value.absent(),
               }) => OfflineDocumentsCompanion.insert(
                 documentId: documentId,
                 title: title,
                 localPath: localPath,
+                fileBytes: fileBytes,
                 downloadedAt: downloadedAt,
                 rowid: rowid,
               ),

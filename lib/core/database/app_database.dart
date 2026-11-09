@@ -7,6 +7,7 @@ class OfflineDocuments extends Table {
   TextColumn get documentId => text()();
   TextColumn get title => text()();
   TextColumn get localPath => text()();
+  BlobColumn get fileBytes => blob().nullable()();
   DateTimeColumn get downloadedAt => dateTime()();
 
   @override
@@ -43,10 +44,19 @@ class PendingSyncOperations extends Table {
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor})
-    : super(executor ?? driftDatabase(name: 'vstudy_app'));
+    : super(
+        executor ??
+            driftDatabase(
+              name: 'vstudy_app',
+              web: DriftWebOptions(
+                sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+                driftWorker: Uri.parse('drift_worker.js'),
+              ),
+            ),
+      );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -55,6 +65,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         await m.createTable(cachedScheduleEvents);
         await m.createTable(pendingSyncOperations);
+      }
+      if (from < 3) {
+        await m.addColumn(offlineDocuments, offlineDocuments.fileBytes);
       }
     },
   );
@@ -67,11 +80,13 @@ class AppDatabase extends _$AppDatabase {
     required String documentId,
     required String title,
     required String localPath,
+    Uint8List? fileBytes,
   }) => into(offlineDocuments).insertOnConflictUpdate(
     OfflineDocumentsCompanion.insert(
       documentId: documentId,
       title: title,
       localPath: localPath,
+      fileBytes: Value(fileBytes),
       downloadedAt: DateTime.now(),
     ),
   );

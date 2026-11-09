@@ -1,3 +1,4 @@
+import '../entities/offline_pdf.dart';
 import '../repositories/document_repository.dart';
 
 class DownloadDocumentUseCase {
@@ -5,9 +6,9 @@ class DownloadDocumentUseCase {
 
   final DocumentRepositoryContract _repository;
 
-  Future<String> call(String documentId) async {
-    final localPath = await _repository.downloadPdf(documentId);
+  Future<OfflinePdf> call(String documentId) async {
+    final offlinePdf = await _repository.downloadPdf(documentId);
     _repository.markDownloaded(documentId);
-    return localPath;
+    return offlinePdf;
   }
 }
