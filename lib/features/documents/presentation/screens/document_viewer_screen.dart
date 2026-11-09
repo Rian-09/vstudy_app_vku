@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pdfx/pdfx.dart';
 
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
@@ -21,35 +22,63 @@ class DocumentViewerScreen extends ConsumerStatefulWidget {
   final String documentId;
 
   @override
-  ConsumerState<DocumentViewerScreen> createState() => _DocumentViewerScreenState();
+  ConsumerState<DocumentViewerScreen> createState() =>
+      _DocumentViewerScreenState();
 }
 
 class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   final _pageController = PageController();
   int _currentPage = 0;
   bool _showAiHint = true;
+  PdfControllerPinch? _pdfController;
 
-  StudyDocument get _document => ref.read(documentUseCasesProvider).findById(widget.documentId) ??
+  StudyDocument get _document =>
+      ref.read(documentUseCasesProvider).findById(widget.documentId) ??
       ref.read(documentUseCasesProvider).documents.first;
 
   @override
   void dispose() {
+    _pdfController?.dispose();
     _pageController.dispose();
     super.dispose();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreOfflinePdf();
+    });
+  }
+
+  Future<void> _restoreOfflinePdf() async {
+    final path = await ref
+        .read(getOfflineDocumentPathUseCaseProvider)
+        .call(widget.documentId);
+    if (path != null && mounted) {
+      _setOfflinePdf(path);
+    }
+  }
+
+  void _setOfflinePdf(String path) {
+    _pdfController?.dispose();
+    setState(() {
+      _pdfController = PdfControllerPinch(document: PdfDocument.openFile(path));
+    });
+  }
+
   Future<void> _startDownload() async {
     final document = _document;
-    final started = await showModalBottomSheet<bool>(
+    final localPath = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => DownloadSheet(document: document),
     );
-    if (started != true || !mounted) return;
+    if (localPath == null || !mounted) return;
 
-    ref.read(documentUseCasesProvider).markDownloaded(document.id);
+    _setOfflinePdf(localPath);
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -80,8 +109,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
               _ViewerHeader(
                 document: document,
                 onBack: () => Navigator.of(context).maybePop(),
-                onToggleSaved: () =>
-                    documentUseCases.toggleSaved(document.id),
+                onToggleSaved: () => documentUseCases.toggleSaved(document.id),
                 onOpenLibrary: () =>
                     Navigator.of(context).pushNamed('/documents/library'),
               ),
@@ -93,28 +121,33 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                       child: Column(
                         children: [
                           _ViewerContextCard(
-                              document: _document,
-                              currentPage: _currentPage + 1,
-                              onToggleSaved: () => documentUseCases
-                                  .toggleSaved(document.id),
-                            ),
+                            document: _document,
+                            currentPage: _currentPage + 1,
+                            onToggleSaved: () =>
+                                documentUseCases.toggleSaved(document.id),
+                          ),
                           const SizedBox(height: 24),
                           Center(
                             child: SizedBox(
                               width: constraints.maxWidth - 34,
-                              height: (constraints.maxWidth - 34) * .562,
+                              height: _pdfController == null
+                                  ? (constraints.maxWidth - 34) * .562
+                                  : constraints.maxHeight * .75,
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
-                                child: PageView.builder(
-                                  controller: _pageController,
-                                  itemCount: _viewerPages.length,
-                                  onPageChanged: (page) =>
-                                      setState(() => _currentPage = page),
-                                  itemBuilder: (context, index) => Image.asset(
-                                    _viewerPages[index],
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
+                                child: _pdfController == null
+                                    ? PageView.builder(
+                                        controller: _pageController,
+                                        itemCount: _viewerPages.length,
+                                        onPageChanged: (page) =>
+                                            setState(() => _currentPage = page),
+                                        itemBuilder: (context, index) =>
+                                            Image.asset(
+                                              _viewerPages[index],
+                                              fit: BoxFit.cover,
+                                            ),
+                                      )
+                                    : PdfViewPinch(controller: _pdfController!),
                               ),
                             ),
                           ),
