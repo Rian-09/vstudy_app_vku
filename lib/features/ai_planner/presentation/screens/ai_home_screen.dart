@@ -9,11 +9,14 @@ import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_ch
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_play_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_result_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_review_screen.dart';
+
 import 'ai_chat_screen.dart';
 import 'ai_create_test_screen.dart';
 import 'ai_pick_documents_screen.dart';
 import 'ai_roadmap_screen.dart';
 import 'ai_summary_screen.dart';
+import 'scan_schedule_screen.dart';
+
 import 'package:flutter_application_1/features/ai_planner/presentation/widgets/ai_widgets.dart';
 
 class AiNavigationHost extends StatelessWidget {
@@ -36,6 +39,7 @@ class AiNavigationHost extends StatelessWidget {
           ),
           '/create-test' => const AiCreateTestScreen(),
           '/roadmap' => const AiRoadmapScreen(),
+          '/scan-schedule' => const ScanScheduleScreen(),
           '/ai-quiz-play' => _quizPage(settings),
           '/quiz/result' => QuizResultScreen(
             result: settings.arguments as QuizResult,
@@ -189,6 +193,11 @@ class AiHomeScreen extends StatelessWidget {
                           iconBackgroundColor: const Color(0xFFC8CFDF),
                           label: 'Lộ trình',
                           onTap: () => _open(context, '/roadmap'),
+                        ),
+                        AiToolCard(
+                          icon: Icons.document_scanner_outlined,
+                          label: 'Quét lịch',
+                          onTap: () => _open(context, '/scan-schedule'),
                         ),
                       ],
                     ),
