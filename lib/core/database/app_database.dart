@@ -39,8 +39,22 @@ class PendingSyncOperations extends Table {
   TextColumn get lastError => text().nullable()();
 }
 
+class CachedQuizBanks extends Table {
+  TextColumn get bankId => text()();
+  TextColumn get payloadJson => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {bankId};
+}
+
 @DriftDatabase(
-  tables: [OfflineDocuments, CachedScheduleEvents, PendingSyncOperations],
+  tables: [
+    OfflineDocuments,
+    CachedScheduleEvents,
+    PendingSyncOperations,
+    CachedQuizBanks,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor})
@@ -56,7 +70,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -68,6 +82,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.addColumn(offlineDocuments, offlineDocuments.fileBytes);
+      }
+      if (from < 4) {
+        await m.createTable(cachedQuizBanks);
       }
     },
   );
@@ -94,4 +111,22 @@ class AppDatabase extends _$AppDatabase {
   Future<void> removeOfflineDocument(String documentId) =>
       (delete(offlineDocuments)
         ..where((row) => row.documentId.equals(documentId))).go();
+
+  Future<String?> findCachedQuizBank(String bankId) async {
+    final row = await (select(
+      cachedQuizBanks,
+    )..where((bank) => bank.bankId.equals(bankId))).getSingleOrNull();
+    return row?.payloadJson;
+  }
+
+  Future<void> saveCachedQuizBank({
+    required String bankId,
+    required String payloadJson,
+  }) => into(cachedQuizBanks).insertOnConflictUpdate(
+    CachedQuizBanksCompanion.insert(
+      bankId: bankId,
+      payloadJson: payloadJson,
+      updatedAt: DateTime.now(),
+    ),
+  );
 }

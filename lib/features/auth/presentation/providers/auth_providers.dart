@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:flutter_application_1/core/database/database_provider.dart';
 import 'package:flutter_application_1/core/usecase/usecase.dart';
 import 'package:flutter_application_1/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:flutter_application_1/features/auth/data/repositories/auth_repository_impl.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_application_1/features/auth/domain/usecases/password_use
 import 'package:flutter_application_1/features/auth/domain/usecases/register_usecase.dart';
 import 'package:flutter_application_1/features/auth/domain/usecases/update_profile_usecase.dart';
 import 'package:flutter_application_1/features/quiz/data/datasources/quiz_service.dart';
+import 'package:flutter_application_1/features/quiz/data/datasources/quiz_local_datasource.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -91,14 +93,18 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
   }
 
   Future<void> _hydrateQuizBank() async {
+    final localDataSource = QuizLocalDataSource(
+      _ref.read(appDatabaseProvider),
+    );
     try {
       if (Supabase.instance.client.auth.currentUser != null) {
         await QuizService.instance.hydrateFromSupabase(
           Supabase.instance.client,
+          localDataSource: localDataSource,
         );
       }
     } catch (_) {
-      // Keep the bundled question bank when remote content is unavailable.
+      await QuizService.instance.hydrateFromCache(localDataSource);
     }
   }
 

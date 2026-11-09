@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'quiz_local_datasource.dart';
 import '../models/quiz_models.dart';
 
 class QuizService extends ChangeNotifier {
@@ -157,7 +158,10 @@ class QuizService extends ChangeNotifier {
     ),
   ];
 
-  Future<void> hydrateFromSupabase(SupabaseClient client) async {
+  Future<void> hydrateFromSupabase(
+    SupabaseClient client, {
+    required QuizLocalDataSource localDataSource,
+  }) async {
     final subjectRows = await client
         .from('subjects')
         .select()
@@ -253,8 +257,21 @@ class QuizService extends ChangeNotifier {
     if (remoteSubjects.isEmpty) return;
     subjects = remoteSubjects;
     exams = remoteExams;
+    await localDataSource.savePublishedBank(
+      subjects: remoteSubjects,
+      exams: remoteExams,
+    );
     await _hydrateAttemptHistory(client);
     notifyListeners();
+  }
+
+  Future<bool> hydrateFromCache(QuizLocalDataSource localDataSource) async {
+    final bank = await localDataSource.loadPublishedBank();
+    if (bank == null) return false;
+    subjects = bank.subjects;
+    exams = bank.exams;
+    notifyListeners();
+    return true;
   }
 
   Future<void> _hydrateAttemptHistory(SupabaseClient client) async {

@@ -124,6 +124,10 @@ as tombstones until the remote delete succeeds. The queue is owner-scoped and
 coalesces repeated edits for the same event.
 Downloaded document files are kept under the app support directory, with
 document ID and local path indexed in Drift's `offline_documents` table.
+The most recently fetched published quiz bank, including answer options and
+explanations, is cached in Drift's `cached_quiz_banks` table. A failed quiz-bank
+refresh restores this cache so the downloaded quiz questions remain available
+offline.
 
 When connectivity returns, the schedule datasource reconciles remote rows and
 pushes due operations. Conflicts use last-write-wins by `updated_at`; equal

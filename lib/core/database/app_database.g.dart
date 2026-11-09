@@ -1368,6 +1368,278 @@ class PendingSyncOperationsCompanion
   }
 }
 
+class $CachedQuizBanksTable extends CachedQuizBanks
+    with TableInfo<$CachedQuizBanksTable, CachedQuizBank> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedQuizBanksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _bankIdMeta = const VerificationMeta('bankId');
+  @override
+  late final GeneratedColumn<String> bankId = GeneratedColumn<String>(
+    'bank_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [bankId, payloadJson, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_quiz_banks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedQuizBank> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('bank_id')) {
+      context.handle(
+        _bankIdMeta,
+        bankId.isAcceptableOrUnknown(data['bank_id']!, _bankIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bankIdMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {bankId};
+  @override
+  CachedQuizBank map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedQuizBank(
+      bankId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bank_id'],
+      )!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedQuizBanksTable createAlias(String alias) {
+    return $CachedQuizBanksTable(attachedDatabase, alias);
+  }
+}
+
+class CachedQuizBank extends DataClass implements Insertable<CachedQuizBank> {
+  final String bankId;
+  final String payloadJson;
+  final DateTime updatedAt;
+  const CachedQuizBank({
+    required this.bankId,
+    required this.payloadJson,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['bank_id'] = Variable<String>(bankId);
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  CachedQuizBanksCompanion toCompanion(bool nullToAbsent) {
+    return CachedQuizBanksCompanion(
+      bankId: Value(bankId),
+      payloadJson: Value(payloadJson),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory CachedQuizBank.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedQuizBank(
+      bankId: serializer.fromJson<String>(json['bankId']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'bankId': serializer.toJson<String>(bankId),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  CachedQuizBank copyWith({
+    String? bankId,
+    String? payloadJson,
+    DateTime? updatedAt,
+  }) => CachedQuizBank(
+    bankId: bankId ?? this.bankId,
+    payloadJson: payloadJson ?? this.payloadJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  CachedQuizBank copyWithCompanion(CachedQuizBanksCompanion data) {
+    return CachedQuizBank(
+      bankId: data.bankId.present ? data.bankId.value : this.bankId,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedQuizBank(')
+          ..write('bankId: $bankId, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(bankId, payloadJson, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedQuizBank &&
+          other.bankId == this.bankId &&
+          other.payloadJson == this.payloadJson &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CachedQuizBanksCompanion extends UpdateCompanion<CachedQuizBank> {
+  final Value<String> bankId;
+  final Value<String> payloadJson;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const CachedQuizBanksCompanion({
+    this.bankId = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedQuizBanksCompanion.insert({
+    required String bankId,
+    required String payloadJson,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : bankId = Value(bankId),
+       payloadJson = Value(payloadJson),
+       updatedAt = Value(updatedAt);
+  static Insertable<CachedQuizBank> custom({
+    Expression<String>? bankId,
+    Expression<String>? payloadJson,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (bankId != null) 'bank_id': bankId,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedQuizBanksCompanion copyWith({
+    Value<String>? bankId,
+    Value<String>? payloadJson,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return CachedQuizBanksCompanion(
+      bankId: bankId ?? this.bankId,
+      payloadJson: payloadJson ?? this.payloadJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (bankId.present) {
+      map['bank_id'] = Variable<String>(bankId.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedQuizBanksCompanion(')
+          ..write('bankId: $bankId, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1378,6 +1650,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $CachedScheduleEventsTable(this);
   late final $PendingSyncOperationsTable pendingSyncOperations =
       $PendingSyncOperationsTable(this);
+  late final $CachedQuizBanksTable cachedQuizBanks = $CachedQuizBanksTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1386,6 +1661,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     offlineDocuments,
     cachedScheduleEvents,
     pendingSyncOperations,
+    cachedQuizBanks,
   ];
 }
 
@@ -2165,6 +2441,185 @@ typedef $$PendingSyncOperationsTableProcessedTableManager =
       PendingSyncOperation,
       PrefetchHooks Function()
     >;
+typedef $$CachedQuizBanksTableCreateCompanionBuilder =
+    CachedQuizBanksCompanion Function({
+      required String bankId,
+      required String payloadJson,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$CachedQuizBanksTableUpdateCompanionBuilder =
+    CachedQuizBanksCompanion Function({
+      Value<String> bankId,
+      Value<String> payloadJson,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$CachedQuizBanksTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedQuizBanksTable> {
+  $$CachedQuizBanksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get bankId => $composableBuilder(
+    column: $table.bankId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedQuizBanksTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedQuizBanksTable> {
+  $$CachedQuizBanksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get bankId => $composableBuilder(
+    column: $table.bankId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedQuizBanksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedQuizBanksTable> {
+  $$CachedQuizBanksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get bankId =>
+      $composableBuilder(column: $table.bankId, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CachedQuizBanksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedQuizBanksTable,
+          CachedQuizBank,
+          $$CachedQuizBanksTableFilterComposer,
+          $$CachedQuizBanksTableOrderingComposer,
+          $$CachedQuizBanksTableAnnotationComposer,
+          $$CachedQuizBanksTableCreateCompanionBuilder,
+          $$CachedQuizBanksTableUpdateCompanionBuilder,
+          (
+            CachedQuizBank,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedQuizBanksTable,
+              CachedQuizBank
+            >,
+          ),
+          CachedQuizBank,
+          PrefetchHooks Function()
+        > {
+  $$CachedQuizBanksTableTableManager(
+    _$AppDatabase db,
+    $CachedQuizBanksTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedQuizBanksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedQuizBanksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CachedQuizBanksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> bankId = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedQuizBanksCompanion(
+                bankId: bankId,
+                payloadJson: payloadJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String bankId,
+                required String payloadJson,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => CachedQuizBanksCompanion.insert(
+                bankId: bankId,
+                payloadJson: payloadJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedQuizBanksTable, CachedQuizBank>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedQuizBanksTable,
+                    CachedQuizBank
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedQuizBanksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedQuizBanksTable,
+      CachedQuizBank,
+      $$CachedQuizBanksTableFilterComposer,
+      $$CachedQuizBanksTableOrderingComposer,
+      $$CachedQuizBanksTableAnnotationComposer,
+      $$CachedQuizBanksTableCreateCompanionBuilder,
+      $$CachedQuizBanksTableUpdateCompanionBuilder,
+      (
+        CachedQuizBank,
+        BaseReferences<_$AppDatabase, $CachedQuizBanksTable, CachedQuizBank>,
+      ),
+      CachedQuizBank,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2175,4 +2630,6 @@ class $AppDatabaseManager {
       $$CachedScheduleEventsTableTableManager(_db, _db.cachedScheduleEvents);
   $$PendingSyncOperationsTableTableManager get pendingSyncOperations =>
       $$PendingSyncOperationsTableTableManager(_db, _db.pendingSyncOperations);
+  $$CachedQuizBanksTableTableManager get cachedQuizBanks =>
+      $$CachedQuizBanksTableTableManager(_db, _db.cachedQuizBanks);
 }
