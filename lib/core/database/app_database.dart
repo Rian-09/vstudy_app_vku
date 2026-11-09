@@ -13,13 +13,51 @@ class OfflineDocuments extends Table {
   Set<Column<Object>> get primaryKey => {documentId};
 }
 
-@DriftDatabase(tables: [OfflineDocuments])
+class CachedScheduleEvents extends Table {
+  TextColumn get id => text()();
+  TextColumn get ownerId => text()();
+  TextColumn get payloadJson => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+  TextColumn get syncStatus =>
+      text().withDefault(const Constant('synced'))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class PendingSyncOperations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get ownerId => text()();
+  TextColumn get entityType => text()();
+  TextColumn get entityId => text()();
+  TextColumn get operation => text()();
+  TextColumn get payloadJson => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  DateTimeColumn get nextAttemptAt => dateTime().nullable()();
+  TextColumn get lastError => text().nullable()();
+}
+
+@DriftDatabase(
+  tables: [OfflineDocuments, CachedScheduleEvents, PendingSyncOperations],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor})
     : super(executor ?? driftDatabase(name: 'vstudy_app'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(cachedScheduleEvents);
+        await m.createTable(pendingSyncOperations);
+      }
+    },
+  );
 
   Future<OfflineDocument?> findOfflineDocument(String documentId) =>
       (select(offlineDocuments)

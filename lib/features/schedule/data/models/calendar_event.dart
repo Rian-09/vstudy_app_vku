@@ -40,6 +40,8 @@ class CalendarEvent {
     required this.reminder,
     required this.checklist,
     this.status = CalendarEventStatus.todo,
+    this.updatedAt,
+    this.isSynced = true,
   });
 
   final String id;
@@ -56,6 +58,8 @@ class CalendarEvent {
   final String reminder;
   final List<String> checklist;
   final CalendarEventStatus status;
+  final DateTime? updatedAt;
+  final bool isSynced;
 
   CalendarEvent copyWith({
     String? title,
@@ -71,6 +75,8 @@ class CalendarEvent {
     String? reminder,
     List<String>? checklist,
     CalendarEventStatus? status,
+    DateTime? updatedAt,
+    bool? isSynced,
   }) {
     return CalendarEvent(
       id: id,
@@ -87,6 +93,8 @@ class CalendarEvent {
       reminder: reminder ?? this.reminder,
       checklist: checklist ?? this.checklist,
       status: status ?? this.status,
+      updatedAt: updatedAt ?? this.updatedAt,
+      isSynced: isSynced ?? this.isSynced,
     );
   }
 

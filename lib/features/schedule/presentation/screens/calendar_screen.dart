@@ -17,7 +17,7 @@ class CalendarScreen extends ConsumerStatefulWidget {
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   CalendarViewMode _mode = CalendarViewMode.day;
-  DateTime _selectedDate = DateTime(2026, 10, 15);
+  DateTime _selectedDate = DateTime.now();
 
   DateTime get _weekStart => DateTime(
     _selectedDate.year,
@@ -64,6 +64,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   @override
   Widget build(BuildContext context) {
     final scheduleState = ref.watch(scheduleControllerProvider);
+    final isOnline = ref.watch(scheduleNetworkStatusProvider);
+    final syncError = ref.watch(scheduleSyncErrorProvider);
     return AuthBackground(
       child: SafeArea(
         child: scheduleState.when(
@@ -91,6 +93,41 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (isOnline == false ||
+                      syncError != null ||
+                      events.any((event) => !event.isSynced))
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF3D6),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 18,
+                              color: Color(0xFF8A5A00),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                syncError ??
+                                    (isOnline == false
+                                        ? 'Ngoại tuyến. Thay đổi sẽ đồng bộ khi có mạng.'
+                                        : 'Đang chờ đồng bộ thay đổi.'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF684700),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   if (events.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(32),

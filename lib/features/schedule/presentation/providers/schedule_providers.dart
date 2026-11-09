@@ -1,9 +1,12 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../data/datasources/calendar_service.dart';
+import '../../../../core/database/database_provider.dart';
+import '../../data/datasources/offline_first_schedule_datasource.dart';
 import '../../data/datasources/schedule_datasource.dart';
+import '../../data/datasources/schedule_local_datasource.dart';
 import '../../data/datasources/reminder_service.dart';
 import '../../data/models/calendar_event.dart';
 import '../../data/repositories/schedule_repository_impl.dart';
@@ -12,16 +15,25 @@ import '../../domain/repositories/schedule_repository.dart';
 import '../../domain/usecases/schedule_usecases.dart';
 import '../../domain/usecases/filter_schedule_events_usecase.dart';
 
-final scheduleRepositoryProvider = Provider<ScheduleRepository>(
-  (ref) {
-    const url = String.fromEnvironment('SUPABASE_URL');
-    const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-    final dataSource = url.isEmpty || anonKey.isEmpty
-        ? LocalScheduleDataSource(CalendarService.instance)
-        : SupabaseScheduleDataSource(Supabase.instance.client);
-    return ScheduleRepositoryImpl(dataSource);
-  },
-);
+final scheduleNetworkStatusProvider = StateProvider<bool?>((ref) => null);
+final scheduleSyncErrorProvider = StateProvider<String?>((ref) => null);
+
+final scheduleRepositoryProvider = Provider<ScheduleRepository>((ref) {
+  final dataSource = OfflineFirstScheduleDataSource(
+    localDataSource: ScheduleLocalDataSource(ref.watch(appDatabaseProvider)),
+    remoteDataSource: SupabaseScheduleDataSource(Supabase.instance.client),
+    connectivity: Connectivity(),
+    onNetworkStatusChanged: (isOnline) {
+      ref.read(scheduleNetworkStatusProvider.notifier).state = isOnline;
+    },
+    onSyncErrorChanged: (message) {
+      ref.read(scheduleSyncErrorProvider.notifier).state = message;
+    },
+  );
+  dataSource.start();
+  ref.onDispose(dataSource.dispose);
+  return ScheduleRepositoryImpl(dataSource);
+});
 
 final getScheduleEventsUseCaseProvider = Provider(
   (ref) => GetScheduleEventsUseCase(ref.watch(scheduleRepositoryProvider)),

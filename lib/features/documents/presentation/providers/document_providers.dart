@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../../core/database/app_database.dart';
+import '../../../../core/database/database_provider.dart';
 import '../../data/datasources/document_local_datasource.dart';
 import '../../data/datasources/document_remote_datasource.dart';
 import '../../data/models/document.dart';
@@ -14,12 +14,6 @@ import '../../domain/usecases/get_offline_document_path_usecase.dart';
 final documentRepositoryProvider = ChangeNotifierProvider<DocumentRepository>(
   (ref) => DocumentRepository.instance,
 );
-
-final appDatabaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase();
-  ref.onDispose(database.close);
-  return database;
-});
 
 final documentRepositoryContractProvider = Provider<DocumentRepositoryContract>(
   (ref) {

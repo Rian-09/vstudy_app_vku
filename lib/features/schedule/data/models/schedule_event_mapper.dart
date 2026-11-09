@@ -22,6 +22,8 @@ extension CalendarEventMapper on CalendarEvent {
     status: ScheduleEventStatus.values.firstWhere(
       (item) => item.name == status.name,
     ),
+    updatedAt: updatedAt,
+    isSynced: isSynced,
   );
 }
 
@@ -45,5 +47,7 @@ extension ScheduleEventMapper on ScheduleEvent {
     status: CalendarEventStatus.values.firstWhere(
       (item) => item.name == status.name,
     ),
+    updatedAt: updatedAt,
+    isSynced: isSynced,
   );
 }

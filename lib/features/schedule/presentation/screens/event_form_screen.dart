@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
@@ -56,7 +57,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     _subjectController = TextEditingController(text: event?.subject ?? '');
     _locationController = TextEditingController(text: event?.location ?? '');
     _noteController = TextEditingController(text: event?.note ?? '');
-    _date = event?.date ?? DateTime(2026, 10, 15);
+    _date = event?.date ?? DateTime.now();
     _dateController = TextEditingController(text: _dateLabel);
     _startTime = event?.startTime ?? const TimeOfDay(hour: 12, minute: 0);
     _endTime = event?.endTime ?? const TimeOfDay(hour: 20, minute: 0);
@@ -154,7 +155,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     }
 
     final savedEvent = CalendarEvent(
-      id: widget.event?.id ?? 'event-${DateTime.now().microsecondsSinceEpoch}',
+      id: widget.event?.id ?? const Uuid().v4(),
       title: _titleController.text.trim(),
       subject: _subjectController.text.trim(),
       type: _type,
