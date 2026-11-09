@@ -60,6 +60,15 @@ class CachedQuizAttempts extends Table {
   Set<Column<Object>> get primaryKey => {attemptId};
 }
 
+class CachedAiStudyPlans extends Table {
+  TextColumn get ownerId => text()();
+  TextColumn get planJson => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {ownerId};
+}
+
 @DriftDatabase(
   tables: [
     OfflineDocuments,
@@ -67,6 +76,7 @@ class CachedQuizAttempts extends Table {
     PendingSyncOperations,
     CachedQuizBanks,
     CachedQuizAttempts,
+    CachedAiStudyPlans,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -83,7 +93,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -101,6 +111,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 5) {
         await m.createTable(cachedQuizAttempts);
+      }
+      if (from < 6) {
+        await m.createTable(cachedAiStudyPlans);
       }
     },
   );
@@ -168,4 +181,22 @@ class AppDatabase extends _$AppDatabase {
       (select(cachedQuizAttempts)
         ..where((attempt) => attempt.ownerId.equals(ownerId))
         ..orderBy([(attempt) => OrderingTerm.desc(attempt.updatedAt)])).get();
+
+  Future<String?> findCachedAiStudyPlan(String ownerId) async {
+    final row = await (select(
+      cachedAiStudyPlans,
+    )..where((plan) => plan.ownerId.equals(ownerId))).getSingleOrNull();
+    return row?.planJson;
+  }
+
+  Future<void> saveCachedAiStudyPlan({
+    required String ownerId,
+    required String planJson,
+  }) => into(cachedAiStudyPlans).insertOnConflictUpdate(
+    CachedAiStudyPlansCompanion.insert(
+      ownerId: ownerId,
+      planJson: planJson,
+      updatedAt: DateTime.now(),
+    ),
+  );
 }

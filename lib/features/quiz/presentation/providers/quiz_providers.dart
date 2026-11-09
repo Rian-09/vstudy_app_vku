@@ -7,6 +7,7 @@ import '../../data/datasources/quiz_local_datasource.dart';
 import '../../data/datasources/quiz_service.dart';
 import '../../data/repositories/quiz_repository_impl.dart';
 import '../../domain/repositories/quiz_repository.dart';
+import '../../domain/usecases/load_published_quiz_bank_usecase.dart';
 import '../../domain/usecases/quiz_usecases.dart';
 
 final quizNetworkStatusProvider = StateProvider<bool?>((ref) => null);
@@ -39,3 +40,8 @@ final quizRepositoryProvider = Provider<QuizRepository>((ref) {
 final quizUseCasesProvider = Provider<QuizUseCases>(
   (ref) => QuizUseCases(ref.watch(quizRepositoryProvider)),
 );
+
+final loadPublishedQuizBankUseCaseProvider =
+    Provider<LoadPublishedQuizBankUseCase>(
+      (ref) => LoadPublishedQuizBankUseCase(ref.watch(quizRepositoryProvider)),
+    );

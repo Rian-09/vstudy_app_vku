@@ -107,6 +107,35 @@ class QuizRepositoryImpl implements QuizRepository {
       _dataSource.wrongQuestionsForSubject(subjectId);
 
   @override
+  Future<void> loadPublishedBank() async {
+    final client = _client;
+    final ownerId = client?.auth.currentUser?.id ?? 'local';
+    if (client == null) {
+      final loaded = await _dataSource.hydrateFromCache(
+        _localDataSource,
+        ownerId: ownerId,
+      );
+      if (!loaded) {
+        throw StateError('No published quiz bank is available offline.');
+      }
+      return;
+    }
+
+    try {
+      await _dataSource.hydrateFromSupabase(
+        client,
+        localDataSource: _localDataSource,
+      );
+    } on Exception {
+      final loaded = await _dataSource.hydrateFromCache(
+        _localDataSource,
+        ownerId: ownerId,
+      );
+      if (!loaded) rethrow;
+    }
+  }
+
+  @override
   void startSession(String examId, {bool timed = false}) =>
       _dataSource.startSession(examId, timed: timed);
 

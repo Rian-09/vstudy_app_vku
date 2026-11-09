@@ -17,6 +17,7 @@ abstract interface class QuizRepository {
   List<Exam> examsForSubject(String subjectId);
   List<Question> questionsForExam(String examId);
   List<Question> wrongQuestionsForSubject(String subjectId);
+  Future<void> loadPublishedBank();
   void startSession(String examId, {bool timed = false});
   void selectAnswer(int optionIndex);
   bool checkCurrentAnswer();

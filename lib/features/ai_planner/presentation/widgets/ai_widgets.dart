@@ -559,10 +559,14 @@ class RoadmapTaskTile extends StatelessWidget {
     required this.task,
     required this.onChanged,
     this.tag = 'Đọc',
+    this.onAdd,
+    this.added = false,
   });
   final AiRoadmapTask task;
   final VoidCallback onChanged;
   final String tag;
+  final VoidCallback? onAdd;
+  final bool added;
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.white,
@@ -603,10 +607,21 @@ class RoadmapTaskTile extends StatelessWidget {
                       color: aiNavy,
                     ),
                   ),
-                  Text('${task.subtitle} · Giải tích 1', style: _caption),
+                  Text(task.subtitle, style: _caption),
                 ],
               ),
             ),
+            if (onAdd != null)
+              IconButton(
+                tooltip: added ? 'Đã thêm vào lịch' : 'Thêm vào lịch',
+                onPressed: added ? null : onAdd,
+                icon: Icon(
+                  added ? Icons.event_available : Icons.add_circle_outline,
+                  color: added ? const Color(0xFF7E8CA9) : aiNavy,
+                  size: 20,
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(

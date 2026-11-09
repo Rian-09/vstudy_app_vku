@@ -2064,6 +2064,276 @@ class CachedQuizAttemptsCompanion extends UpdateCompanion<CachedQuizAttempt> {
   }
 }
 
+class $CachedAiStudyPlansTable extends CachedAiStudyPlans
+    with TableInfo<$CachedAiStudyPlansTable, CachedAiStudyPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedAiStudyPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
+    'owner_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _planJsonMeta = const VerificationMeta(
+    'planJson',
+  );
+  @override
+  late final GeneratedColumn<String> planJson = GeneratedColumn<String>(
+    'plan_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [ownerId, planJson, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_ai_study_plans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedAiStudyPlan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('owner_id')) {
+      context.handle(
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerIdMeta);
+    }
+    if (data.containsKey('plan_json')) {
+      context.handle(
+        _planJsonMeta,
+        planJson.isAcceptableOrUnknown(data['plan_json']!, _planJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_planJsonMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {ownerId};
+  @override
+  CachedAiStudyPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedAiStudyPlan(
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      )!,
+      planJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}plan_json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedAiStudyPlansTable createAlias(String alias) {
+    return $CachedAiStudyPlansTable(attachedDatabase, alias);
+  }
+}
+
+class CachedAiStudyPlan extends DataClass
+    implements Insertable<CachedAiStudyPlan> {
+  final String ownerId;
+  final String planJson;
+  final DateTime updatedAt;
+  const CachedAiStudyPlan({
+    required this.ownerId,
+    required this.planJson,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['owner_id'] = Variable<String>(ownerId);
+    map['plan_json'] = Variable<String>(planJson);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  CachedAiStudyPlansCompanion toCompanion(bool nullToAbsent) {
+    return CachedAiStudyPlansCompanion(
+      ownerId: Value(ownerId),
+      planJson: Value(planJson),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory CachedAiStudyPlan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedAiStudyPlan(
+      ownerId: serializer.fromJson<String>(json['ownerId']),
+      planJson: serializer.fromJson<String>(json['planJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'ownerId': serializer.toJson<String>(ownerId),
+      'planJson': serializer.toJson<String>(planJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  CachedAiStudyPlan copyWith({
+    String? ownerId,
+    String? planJson,
+    DateTime? updatedAt,
+  }) => CachedAiStudyPlan(
+    ownerId: ownerId ?? this.ownerId,
+    planJson: planJson ?? this.planJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  CachedAiStudyPlan copyWithCompanion(CachedAiStudyPlansCompanion data) {
+    return CachedAiStudyPlan(
+      ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
+      planJson: data.planJson.present ? data.planJson.value : this.planJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedAiStudyPlan(')
+          ..write('ownerId: $ownerId, ')
+          ..write('planJson: $planJson, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(ownerId, planJson, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedAiStudyPlan &&
+          other.ownerId == this.ownerId &&
+          other.planJson == this.planJson &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CachedAiStudyPlansCompanion extends UpdateCompanion<CachedAiStudyPlan> {
+  final Value<String> ownerId;
+  final Value<String> planJson;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const CachedAiStudyPlansCompanion({
+    this.ownerId = const Value.absent(),
+    this.planJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedAiStudyPlansCompanion.insert({
+    required String ownerId,
+    required String planJson,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : ownerId = Value(ownerId),
+       planJson = Value(planJson),
+       updatedAt = Value(updatedAt);
+  static Insertable<CachedAiStudyPlan> custom({
+    Expression<String>? ownerId,
+    Expression<String>? planJson,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (ownerId != null) 'owner_id': ownerId,
+      if (planJson != null) 'plan_json': planJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedAiStudyPlansCompanion copyWith({
+    Value<String>? ownerId,
+    Value<String>? planJson,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return CachedAiStudyPlansCompanion(
+      ownerId: ownerId ?? this.ownerId,
+      planJson: planJson ?? this.planJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (ownerId.present) {
+      map['owner_id'] = Variable<String>(ownerId.value);
+    }
+    if (planJson.present) {
+      map['plan_json'] = Variable<String>(planJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedAiStudyPlansCompanion(')
+          ..write('ownerId: $ownerId, ')
+          ..write('planJson: $planJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2079,6 +2349,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $CachedQuizAttemptsTable cachedQuizAttempts =
       $CachedQuizAttemptsTable(this);
+  late final $CachedAiStudyPlansTable cachedAiStudyPlans =
+      $CachedAiStudyPlansTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2089,6 +2361,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     pendingSyncOperations,
     cachedQuizBanks,
     cachedQuizAttempts,
+    cachedAiStudyPlans,
   ];
 }
 
@@ -3294,6 +3567,192 @@ typedef $$CachedQuizAttemptsTableProcessedTableManager =
       CachedQuizAttempt,
       PrefetchHooks Function()
     >;
+typedef $$CachedAiStudyPlansTableCreateCompanionBuilder =
+    CachedAiStudyPlansCompanion Function({
+      required String ownerId,
+      required String planJson,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$CachedAiStudyPlansTableUpdateCompanionBuilder =
+    CachedAiStudyPlansCompanion Function({
+      Value<String> ownerId,
+      Value<String> planJson,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$CachedAiStudyPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedAiStudyPlansTable> {
+  $$CachedAiStudyPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get planJson => $composableBuilder(
+    column: $table.planJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedAiStudyPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedAiStudyPlansTable> {
+  $$CachedAiStudyPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get planJson => $composableBuilder(
+    column: $table.planJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedAiStudyPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedAiStudyPlansTable> {
+  $$CachedAiStudyPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get ownerId =>
+      $composableBuilder(column: $table.ownerId, builder: (column) => column);
+
+  GeneratedColumn<String> get planJson =>
+      $composableBuilder(column: $table.planJson, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CachedAiStudyPlansTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedAiStudyPlansTable,
+          CachedAiStudyPlan,
+          $$CachedAiStudyPlansTableFilterComposer,
+          $$CachedAiStudyPlansTableOrderingComposer,
+          $$CachedAiStudyPlansTableAnnotationComposer,
+          $$CachedAiStudyPlansTableCreateCompanionBuilder,
+          $$CachedAiStudyPlansTableUpdateCompanionBuilder,
+          (
+            CachedAiStudyPlan,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedAiStudyPlansTable,
+              CachedAiStudyPlan
+            >,
+          ),
+          CachedAiStudyPlan,
+          PrefetchHooks Function()
+        > {
+  $$CachedAiStudyPlansTableTableManager(
+    _$AppDatabase db,
+    $CachedAiStudyPlansTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedAiStudyPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedAiStudyPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CachedAiStudyPlansTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> ownerId = const Value.absent(),
+                Value<String> planJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedAiStudyPlansCompanion(
+                ownerId: ownerId,
+                planJson: planJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String ownerId,
+                required String planJson,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => CachedAiStudyPlansCompanion.insert(
+                ownerId: ownerId,
+                planJson: planJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedAiStudyPlansTable, CachedAiStudyPlan>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedAiStudyPlansTable,
+                    CachedAiStudyPlan
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedAiStudyPlansTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedAiStudyPlansTable,
+      CachedAiStudyPlan,
+      $$CachedAiStudyPlansTableFilterComposer,
+      $$CachedAiStudyPlansTableOrderingComposer,
+      $$CachedAiStudyPlansTableAnnotationComposer,
+      $$CachedAiStudyPlansTableCreateCompanionBuilder,
+      $$CachedAiStudyPlansTableUpdateCompanionBuilder,
+      (
+        CachedAiStudyPlan,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedAiStudyPlansTable,
+          CachedAiStudyPlan
+        >,
+      ),
+      CachedAiStudyPlan,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3308,4 +3767,6 @@ class $AppDatabaseManager {
       $$CachedQuizBanksTableTableManager(_db, _db.cachedQuizBanks);
   $$CachedQuizAttemptsTableTableManager get cachedQuizAttempts =>
       $$CachedQuizAttemptsTableTableManager(_db, _db.cachedQuizAttempts);
+  $$CachedAiStudyPlansTableTableManager get cachedAiStudyPlans =>
+      $$CachedAiStudyPlansTableTableManager(_db, _db.cachedAiStudyPlans);
 }

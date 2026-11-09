@@ -135,6 +135,10 @@ by attempt ID and `(attempt_id, question_id)`, and failed operations retry with
 exponential backoff. A failed quiz-bank refresh restores the cache so downloaded
 questions remain available offline.
 
+AI study plans are cached in `cached_ai_study_plans`, keyed by authenticated
+owner. See [AI planner setup](./ai-planner.md) for Edge Function deployment,
+Gemini secret configuration, authorization, and fallback behavior.
+
 When connectivity returns, the schedule datasource reconciles remote rows and
 pushes due operations. Conflicts use last-write-wins by `updated_at`; equal
 timestamps keep the local operation. Failed operations remain queued and retry
