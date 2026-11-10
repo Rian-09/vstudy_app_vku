@@ -71,6 +71,47 @@ void main() {
       expect(operations.single.payloadJson, isNull);
     },
   );
+
+  test('merges remote rows and drops stale synced cache entries', () async {
+    await dataSource.saveRemoteEvent('owner-1', _event('remote-event'));
+    await dataSource.saveRemoteEvent('owner-1', _event('stale-event'));
+    await dataSource.savePendingEvent('owner-1', _event('pending-event'));
+
+    await dataSource.removeEventsMissingFromRemote('owner-1', {'remote-event'});
+
+    expect(await dataSource.getEventById('owner-1', 'remote-event'), isNotNull);
+    expect(await dataSource.getEventById('owner-1', 'stale-event'), isNull);
+    expect(
+      await dataSource.getEventById('owner-1', 'pending-event'),
+      isNotNull,
+    );
+    expect(
+      await dataSource.getOperation('owner-1', 'pending-event'),
+      isNotNull,
+    );
+    expect(await dataSource.getOperation('owner-2', 'pending-event'), isNull);
+  });
+
+  test(
+    'records failed sync attempts and removes resolved operations',
+    () async {
+      await dataSource.savePendingEvent('owner-1', _event('retry-event'));
+      final operation = (await dataSource.getDueOperations('owner-1')).single;
+
+      await dataSource.recordFailure(operation, StateError('offline'));
+      final retried = await dataSource.getDueOperations('owner-1');
+      final allOperations = await (database.select(
+        database.pendingSyncOperations,
+      )).get();
+      expect(retried, isEmpty);
+      expect(allOperations.single.attempts, 1);
+      expect(allOperations.single.lastError, contains('offline'));
+      expect(allOperations.single.nextAttemptAt, isNotNull);
+
+      await dataSource.removeOperation(operation.id);
+      expect(await dataSource.getDueOperations('owner-1'), isEmpty);
+    },
+  );
 }
 
 ScheduleEvent _event(String id) => ScheduleEvent(

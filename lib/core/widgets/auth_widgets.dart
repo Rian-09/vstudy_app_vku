@@ -423,8 +423,15 @@ class AuthSwitchPrompt extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(prompt, style: AuthTextStyles.body),
-          const SizedBox(width: 24),
+          Flexible(
+            child: Text(
+              prompt,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AuthTextStyles.body,
+            ),
+          ),
+          const SizedBox(width: 8),
           TextButton(
             onPressed: onPressed,
             style: TextButton.styleFrom(
