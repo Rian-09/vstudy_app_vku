@@ -155,28 +155,3 @@ Dự án có gần 200 frame Figma nên không dựng từng màn bằng tay. Qu
 5. **Viết prompt** theo mẫu: bối cảnh, danh sách frame, `BUILD`, `FLOW`, `RULES`; dùng Copilot Chat ở chế độ **Agent**.
 6. **Chạy thử và commit** sau mỗi nhóm màn hình.
 
-Hướng dẫn đầy đủ, có hình minh chứng và prompt mẫu: [`docs/Huong_dan_Figma_sang_Flutter.docx`](docs/Huong_dan_Figma_sang_Flutter.docx).
-
-## Trạng thái triển khai
-
-Đánh dấu theo tiến độ thực tế của dự án.
-
-- [x] Màn hình chờ
-- [x] Đăng nhập / Đăng ký (dữ liệu giả)
-- [x] Trang chủ + thanh điều hướng + nút AI nổi
-- [ ] Hồ sơ
-- [ ] Tài liệu
-- [ ] Lịch
-- [ ] Thống kê
-- [ ] Quiz
-- [ ] Trợ lý AI
-- [ ] Kết nối backend / API thật
-- [ ] Chế độ tối
-
-## Lưu ý
-
-- Toàn bộ dữ liệu hiện là **dữ liệu giả**; chưa lưu trữ lâu dài và chưa có máy chủ.
-- Tải tài liệu, trợ lý AI, đăng nhập Google chỉ là **giả lập giao diện**.
-- Ảnh, logo, icon xuất từ Figma đặt trong `assets/images/` và phải khai báo trong `pubspec.yaml`.
-- Chữ tiếng Việt cần font hỗ trợ dấu (ví dụ Be Vietnam Pro, Inter).
-- Mã nguồn do AI sinh ra cần được đọc và kiểm tra trước khi dùng cho sản phẩm thật.
