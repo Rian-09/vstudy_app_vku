@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
@@ -30,7 +30,7 @@ class StatsNavigationHost extends StatelessWidget {
           '/error-analysis' => const ErrorAnalysisScreen(),
           '/exam-progress' => const ExamProgressScreen(),
           '/day-detail' => DayDetailScreen(
-            date: settings.arguments as DateTime? ?? DateTime(2026, 10, 14),
+            date: settings.arguments as DateTime? ?? DateTime.now(),
           ),
           '/placeholder' => StatsPlaceholderScreen(
             title: settings.arguments as String? ?? 'Đang phát triển',

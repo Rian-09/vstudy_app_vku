@@ -1,48 +1,108 @@
-import '../models/stats_models.dart';
+import 'package:flutter/foundation.dart';
 
-class StatsService {
+import '../models/stats_models.dart';
+import '../../../schedule/data/datasources/calendar_service.dart';
+import '../../../schedule/data/models/calendar_event.dart';
+import '../../../quiz/data/datasources/quiz_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'study_session_service.dart';
+
+class StatsService extends ChangeNotifier {
   StatsService._();
 
   static final StatsService instance = StatsService._();
 
+  final Map<DateTime, int> _remoteMinutesByDate = {};
+  final Map<DateTime, List<StudyActivity>> _remoteActivitiesByDate = {};
+  final Map<String, List<double>> _remoteDocumentProgressBySubject = {};
+  final Map<String, List<int>> _remoteDeadlineCountsBySubject = {};
+  int _remoteOverdueDeadlineCount = 0;
+  int? _remoteAverageQuizScore;
+  bool _remoteLoaded = false;
+
   int _dailyGoalMinutes = 120;
+  bool _hasDailyGoal = false;
 
   int get dailyGoalMinutes => _dailyGoalMinutes;
+  bool get hasDailyGoal => _hasDailyGoal;
 
-  void setDailyGoalMinutes(int value) {
-    _dailyGoalMinutes = value.clamp(30, 240);
+  List<StudySessionRecord> get sessionRecords =>
+      StudySessionService.instance.records;
+
+  int get todayMinutes => _studyMinutesForDate(DateTime.now());
+
+  int get currentStreak {
+    var streak = 0;
+    var date = DateTime.now();
+    while (_studyMinutesForDate(date) > 0) {
+      streak++;
+      date = date.subtract(const Duration(days: 1));
+    }
+    return streak;
   }
 
-  static final weekStart = DateTime(2026, 10, 12);
-  static final month = DateTime(2026, 10);
-  static const selectedMonthDay = 14;
-  static const weeklyGoalMinutes = 15 * 60;
-  static const todayStudyMinutes = 100;
-  static const goalDaysMetThisWeek = 5;
-  static const bestStreakDays = 14;
+  int get bestStreak {
+    final dates = sessionRecords
+        .map((record) => DateTime(record.startedAt.year, record.startedAt.month, record.startedAt.day))
+        .toSet()
+        .toList()
+      ..sort();
+    var best = 0;
+    var current = 0;
+    DateTime? previous;
+    for (final date in dates) {
+      if (previous != null && date.difference(previous).inDays == 1) {
+        current++;
+      } else {
+        current = 1;
+      }
+      if (current > best) best = current;
+      previous = date;
+    }
+    return best;
+  }
+
+  Future<void> setDailyGoalMinutes(int value) async {
+    _dailyGoalMinutes = value.clamp(30, 240);
+    _hasDailyGoal = true;
+    final preferences = await SharedPreferences.getInstance();
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId != null) {
+      await preferences.setInt('vstudy.daily_goal.$userId', _dailyGoalMinutes);
+    }
+    notifyListeners();
+  }
+
+  Future<void> loadGoalForUser(String userId) async {
+    final preferences = await SharedPreferences.getInstance();
+    final value = preferences.getInt('vstudy.daily_goal.$userId');
+    _dailyGoalMinutes = value ?? 120;
+    _hasDailyGoal = value != null;
+    notifyListeners();
+  }
+
+  static DateTime get weekStart {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day - (now.weekday - 1));
+  }
+
+  static DateTime get month {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month);
+  }
+
+  static int get selectedMonthDay => DateTime.now().day;
+  static int get weeklyGoalMinutes => instance.dailyGoalMinutes * 7;
+  static int get todayStudyMinutes => instance.todayMinutes;
+  static int get goalDaysMetThisWeek =>
+      instance.weekDays.where((day) => day.minutes >= instance.dailyGoalMinutes).length;
+  static int get bestStreakDays => instance.bestStreak;
   static const semesterGoalHours = 160;
   static const semesterTotalHours = 128;
-  static const streakDays = 7;
-  static const averageQuizScore = 78;
-  static const focusSessions = 18;
+  static int get streakDays => instance.currentStreak;
+  static int get focusSessions => instance.sessionRecords.length;
 
-  static const _weekMinutes = [90, 120, 125, 110, 135, 150, 130];
-  static const _monthMinutes = [
-    245,
-    185,
-    210,
-    140,
-    180,
-    180,
-    60,
-    180,
-    180,
-    245,
-    0,
-    180,
-    180,
-    125,
-  ];
   static const semesterWeeklyHours = [
     6.1,
     7.2,
@@ -58,38 +118,34 @@ class StatsService {
     13.4,
   ];
 
-  static const weeklyFocusMinutes = [45, 60, 80, 30, 65, 75, 95];
-  static const focusSessionCount = 18;
-  static const focusBestDay = 'Thứ bảy';
-  static const focusBestSession = '09:00 - 10:35';
-  static const focusAverageMinutes = 25;
+  static List<int> get weeklyFocusMinutes =>
+      instance.weekDays.map((day) => day.minutes).toList(growable: false);
+  static int get focusSessionCount => instance.sessionRecords.length;
+  static String get focusBestDay {
+    final days = instance.weekDays;
+    if (days.isEmpty) return 'Chưa có dữ liệu';
+    final best = days.reduce((a, b) => a.minutes >= b.minutes ? a : b);
+    return _weekdayName(best.date.weekday);
+  }
+  static String get focusBestSession {
+    final sessions = instance.sessionRecords;
+    if (sessions.isEmpty) return 'Chưa có dữ liệu';
+    final best = sessions.reduce((a, b) => a.durationMinutes >= b.durationMinutes ? a : b);
+    return '${_formatClock(best.startedAt)} - ${_formatClock(best.endedAt)}';
+  }
+  static int get focusAverageMinutes {
+    final records = instance.sessionRecords;
+    if (records.isEmpty) return 0;
+    return records.fold(0, (sum, item) => sum + item.durationMinutes) ~/ records.length;
+  }
 
-  static const flashcardsReviewedToday = 18;
-  static const flashcardsMasteredToday = 14;
-  static const flashcardsDueToday = 6;
-  static const flashcardsReviewedThisWeek = 94;
-  static const flashcardsTotal = 134;
-  static const flashcardReviewMinutesByDay = [38, 42, 26, 50, 35, 44, 30];
-  static const flashcardTopics = [
-    FlashcardTopicStat(
-      title: 'Giải tích 1',
-      detail: 'Đã thuộc 34/40 thẻ',
-      reviewed: 34,
-      total: 40,
-    ),
-    FlashcardTopicStat(
-      title: 'Pháp luật đại cương',
-      detail: 'Đã thuộc 26/32 thẻ',
-      reviewed: 26,
-      total: 32,
-    ),
-    FlashcardTopicStat(
-      title: 'Triết học',
-      detail: 'Đã thuộc 18/25 thẻ',
-      reviewed: 18,
-      total: 25,
-    ),
-  ];
+  static const flashcardsReviewedToday = 0;
+  static const flashcardsMasteredToday = 0;
+  static const flashcardsDueToday = 0;
+  static const flashcardsReviewedThisWeek = 0;
+  static const flashcardsTotal = 0;
+  static const flashcardReviewMinutesByDay = <int>[];
+  static const flashcardTopics = <FlashcardTopicStat>[];
 
   static const quizErrorCategories = [
     ReviewErrorStat(
@@ -147,7 +203,7 @@ class StatsService {
     ),
   ];
 
-  static const subjects = [
+  static const _defaultSubjects = [
     SubjectStudyStats(
       name: 'Giải tích 1',
       credits: 3,
@@ -196,6 +252,48 @@ class StatsService {
     ),
   ];
 
+  List<SubjectStudyStats> get subjects {
+    if (_remoteDocumentProgressBySubject.isEmpty &&
+        _remoteDeadlineCountsBySubject.isEmpty) {
+      return _defaultSubjects;
+    }
+    final subjectNames = {
+      ..._remoteDocumentProgressBySubject.keys,
+      ..._remoteDeadlineCountsBySubject.keys,
+    };
+    return subjectNames.map((name) {
+      final progressValues = _remoteDocumentProgressBySubject[name] ?? const [];
+      final progress = progressValues.isEmpty
+          ? 0.0
+          : progressValues.reduce((first, second) => first + second) /
+              progressValues.length;
+      final deadlineCounts = _remoteDeadlineCountsBySubject[name] ?? const [0, 0];
+      return SubjectStudyStats(
+        name: name,
+        credits: 0,
+        minutes: 0,
+        quizScore: averageQuizScore,
+        flashcardCount: 0,
+        completedExercises: deadlineCounts[0],
+        totalExercises: deadlineCounts[1],
+        chapters: progressValues.isEmpty
+            ? const []
+            : [ChapterProgress(title: 'Tài liệu', progress: progress)],
+      );
+    }).toList(growable: false);
+  }
+
+  int get overdueDeadlineCount => _remoteLoaded
+      ? _remoteOverdueDeadlineCount
+      : CalendarService.instance.events
+          .where(
+            (event) =>
+                event.type == CalendarEventType.deadline &&
+                event.date.isBefore(DateTime.now()) &&
+                event.status != CalendarEventStatus.done,
+          )
+          .length;
+
   static const semesterInsights = [
     StudyInsight(
       title: 'Tuần 10 học nhiều nhất',
@@ -207,91 +305,43 @@ class StatsService {
     ),
   ];
 
-  static const _activities = <int, List<StudyActivity>>{
-    12: [
-      StudyActivity(
-        time: '09:00',
-        title: 'Giải tích 1',
-        description: 'Bài tập giới hạn · Hoàn thành 5 bài',
-        durationMinutes: 50,
-      ),
-      StudyActivity(
-        time: '19:30',
-        title: 'Ôn flashcard',
-        description: 'Giải tích 1 · Ôn 18 thẻ',
-        durationMinutes: 40,
-      ),
-    ],
-    13: [
-      StudyActivity(
-        time: '10:00',
-        title: 'Pháp luật đại cương',
-        description: 'Đọc chương 2 · Ghi chú bài học',
-        durationMinutes: 60,
-      ),
-      StudyActivity(
-        time: '20:00',
-        title: 'Ôn tập bài giảng',
-        description: 'Tóm tắt nội dung trong ngày',
-        durationMinutes: 60,
-      ),
-    ],
-    14: [
-      StudyActivity(
-        time: '08:00',
-        title: 'Giải tích 1',
-        description: 'Bài tập giới hạn · Hoàn thành 6 bài',
-        durationMinutes: 45,
-      ),
-      StudyActivity(
-        time: '14:00',
-        title: 'Triết học',
-        description: 'Đọc chương 2 · Ghi chú 4 ý chính',
-        durationMinutes: 50,
-      ),
-      StudyActivity(
-        time: '19:00',
-        title: 'Ôn flashcard',
-        description: 'Giải tích 1 · Ôn 20 thẻ, nhớ 17 thẻ',
-        durationMinutes: 30,
-      ),
-    ],
-  };
-
   List<StudyDayStat> get weekDays => List.generate(
-    _weekMinutes.length,
+    7,
     (index) => StudyDayStat(
       date: weekStart.add(Duration(days: index)),
-      minutes: _weekMinutes[index],
+      minutes: _studyMinutesForDate(weekStart.add(Duration(days: index))),
     ),
   );
 
   List<StudyDayStat> get weeklyFocusDays => List.generate(
-    weeklyFocusMinutes.length,
+    7,
     (index) => StudyDayStat(
       date: weekStart.add(Duration(days: index)),
-      minutes: weeklyFocusMinutes[index],
+      minutes: _studyMinutesForDate(weekStart.add(Duration(days: index))),
     ),
   );
 
   List<StudyDayStat> get flashcardReviewDays => List.generate(
-    flashcardReviewMinutesByDay.length,
+    7,
     (index) => StudyDayStat(
       date: weekStart.add(Duration(days: index)),
-      minutes: flashcardReviewMinutesByDay[index],
+      minutes: 0,
     ),
   );
 
   int get weeklyFocusTotalMinutes =>
-      weeklyFocusMinutes.fold(0, (total, minutes) => total + minutes);
+      weekDays.fold(0, (total, day) => total + day.minutes);
 
-  List<StudyDayStat> get monthDays => List.generate(31, (index) {
+  List<StudyDayStat> get monthDays => List.generate(
+    DateTime(month.year, month.month + 1, 0).day,
+    (index) {
     final day = index + 1;
     return StudyDayStat(
       date: DateTime(month.year, month.month, day),
-      minutes: day <= _monthMinutes.length ? _monthMinutes[day - 1] : 0,
+      minutes: _studyMinutesForDate(DateTime(month.year, month.month, day)),
     );
-  });
+    },
+  );
 
   List<StudyDayStat> get studiedMonthDays =>
       monthDays.where((day) => day.minutes > 0).toList(growable: false);
@@ -304,12 +354,177 @@ class StatsService {
 
   int get semesterTotalMinutes => semesterTotalHours * 60;
 
-  List<StudyActivity> activitiesForDate(DateTime date) {
-    if (date.year != month.year || date.month != month.month) {
-      return const [];
-    }
-    return _activities[date.day] ?? const [];
+  int get averageQuizScore {
+    if (_remoteLoaded) return _remoteAverageQuizScore ?? 0;
+    final results = QuizService.recentResults;
+    if (results.isEmpty) return 0;
+    final average = results.fold<double>(
+          0,
+          (total, result) =>
+              total + (result.score <= 10 ? result.score * 10 : result.score),
+        ) /
+        results.length;
+    return (average * 10).round();
   }
+
+  List<StudyActivity> activitiesForDate(DateTime date) {
+    if (_remoteLoaded) {
+      return _remoteActivitiesByDate[_dateKey(date)] ?? const [];
+    }
+    return CalendarService.instance.events
+        .where(
+          (event) =>
+              _sameDate(event.date, date) &&
+              event.type != CalendarEventType.deadline,
+        )
+        .map(
+          (event) => StudyActivity(
+            time: _formatTime(event.startTime.hour, event.startTime.minute),
+            title: event.title,
+            description: event.location.isEmpty
+                ? event.subject
+                : '${event.subject} · ${event.location}',
+            durationMinutes: event.duration.inMinutes,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  int _studyMinutesForDate(DateTime date) {
+    final localMinutes = StudySessionService.instance.minutesForDate(date);
+    final remoteMinutes = _remoteMinutesByDate[_dateKey(date)] ?? 0;
+    return localMinutes + remoteMinutes;
+  }
+
+  Future<void> hydrateFromSupabase(SupabaseClient client) async {
+    final deadlineRows = await client
+        .from('deadlines')
+        .select(
+          'title, subject_name, event_type, starts_at, ends_at, location, '
+          'status, due_at',
+        )
+        .order('starts_at');
+    final attemptRows = await client
+        .from('quiz_attempts')
+        .select('score, completed_at, duration_seconds')
+        .not('score', 'is', null);
+    final documentProgressRows = await client
+        .from('document_progress')
+        .select('progress, documents(subject_id, subjects(name))');
+
+    _remoteMinutesByDate.clear();
+    _remoteActivitiesByDate.clear();
+    _remoteDocumentProgressBySubject.clear();
+    _remoteDeadlineCountsBySubject.clear();
+    _remoteOverdueDeadlineCount = 0;
+    for (final raw in deadlineRows as List) {
+      final row = Map<String, dynamic>.from(raw);
+      final subjectName = (row['subject_name'] as String?)?.trim();
+      if (row['event_type'] == 'deadline') {
+        final name = subjectName?.isNotEmpty == true ? subjectName! : 'Khác';
+        final counts = _remoteDeadlineCountsBySubject.putIfAbsent(
+          name,
+          () => [0, 0],
+        );
+        counts[1]++;
+        if (row['status'] == 'done') counts[0]++;
+        final dueAt = DateTime.tryParse(row['due_at'] as String? ?? '');
+        if (dueAt != null &&
+            dueAt.isBefore(DateTime.now()) &&
+            row['status'] != 'done') {
+          _remoteOverdueDeadlineCount++;
+        }
+        continue;
+      }
+      final startsAt = DateTime.tryParse(row['starts_at'] as String? ?? '');
+      final endsAt = DateTime.tryParse(row['ends_at'] as String? ?? '');
+      if (startsAt == null || endsAt == null) continue;
+      final date = _dateKey(startsAt);
+      final duration = endsAt.difference(startsAt).inMinutes.clamp(0, 24 * 60);
+      _remoteActivitiesByDate.putIfAbsent(date, () => []).add(
+        StudyActivity(
+          time: _formatTime(startsAt.hour, startsAt.minute),
+          title: row['title'] as String? ?? 'Lịch học',
+          description: [
+            row['subject_name'] as String? ?? '',
+            row['location'] as String? ?? '',
+          ].where((value) => value.isNotEmpty).join(' · '),
+          durationMinutes: duration,
+        ),
+      );
+    }
+    final scores = (attemptRows as List)
+        .map((row) => (row as Map<String, dynamic>)['score'])
+        .whereType<num>()
+        .map((score) => score.toDouble())
+        .toList();
+    for (final raw in attemptRows as List) {
+      final row = Map<String, dynamic>.from(raw);
+      final completedAt = DateTime.tryParse(row['completed_at'] as String? ?? '');
+      final duration = (row['duration_seconds'] as num?)?.toInt() ?? 0;
+      if (completedAt != null && duration > 0) {
+        _remoteMinutesByDate.update(
+          _dateKey(completedAt.toLocal()),
+          (minutes) => minutes + duration ~/ 60,
+          ifAbsent: () => duration ~/ 60,
+        );
+      }
+    }
+    _remoteAverageQuizScore = scores.isEmpty
+        ? null
+        : scores
+              .map((score) => score <= 10 ? score * 10 : score)
+              .reduce((first, second) => first + second)
+              .round() ~/
+          scores.length;
+    for (final raw in documentProgressRows as List) {
+      final row = Map<String, dynamic>.from(raw);
+      final document = row['documents'];
+      final subject = document is Map<String, dynamic>
+          ? document['subjects']
+          : null;
+      final subjectName = subject is Map<String, dynamic>
+          ? subject['name'] as String?
+          : null;
+      final progress = (row['progress'] as num?)?.toDouble();
+      if (subjectName == null || progress == null) continue;
+      _remoteDocumentProgressBySubject
+          .putIfAbsent(subjectName, () => [])
+          .add(progress.clamp(0.0, 1.0));
+    }
+    _remoteLoaded = true;
+    notifyListeners();
+  }
+
+  void clearRemoteData() {
+    _remoteLoaded = false;
+    _remoteAverageQuizScore = null;
+    _remoteMinutesByDate.clear();
+    _remoteActivitiesByDate.clear();
+    _remoteDocumentProgressBySubject.clear();
+    _remoteDeadlineCountsBySubject.clear();
+    _remoteOverdueDeadlineCount = 0;
+    notifyListeners();
+  }
+
+  static String _weekdayName(int weekday) => const [
+        '',
+        'Thứ hai',
+        'Thứ ba',
+        'Thứ tư',
+        'Thứ năm',
+        'Thứ sáu',
+        'Thứ bảy',
+        'Chủ nhật',
+      ][weekday];
+
+  static String _formatClock(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+
+  DateTime _dateKey(DateTime value) => DateTime(value.year, value.month, value.day);
+
+  String _formatTime(int hour, int minute) =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
 
   StudyDayStat dayForDate(DateTime date) {
     for (final day in weekDays) {

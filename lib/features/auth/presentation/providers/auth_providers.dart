@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:flutter_application_1/core/database/database_provider.dart';
@@ -16,6 +17,8 @@ import 'package:flutter_application_1/features/auth/domain/usecases/update_profi
 import 'package:flutter_application_1/features/quiz/data/datasources/quiz_service.dart';
 import 'package:flutter_application_1/features/quiz/data/datasources/quiz_local_datasource.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/study_session_service.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   const url = String.fromEnvironment('SUPABASE_URL');
@@ -64,7 +67,7 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
       (failure) => AsyncError(failure.message, StackTrace.current),
       (user) {
         if (user != null) {
-          _hydrateQuizBank();
+          _startStudyTracking(user.id);
           _hydrateDocuments();
         }
         return AsyncData(user);
@@ -80,6 +83,7 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
     state = result.fold(
       (failure) => AsyncError(failure.message, StackTrace.current),
       (user) {
+        _startStudyTracking(user.id);
         _hydrateQuizBank();
         _hydrateDocuments();
         return AsyncData(user);
@@ -92,10 +96,26 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
     try {
       if (Supabase.instance.client.auth.currentUser != null) {
         await DocumentRepository.instance.hydrateFromSupabase();
+        await DocumentRepository.instance.syncPendingChanges();
+        DocumentRepository.instance.startAutoSync();
+        await StatsService.instance.hydrateFromSupabase(
+          Supabase.instance.client,
+        );
       }
     } catch (_) {
-      // Keep the local document catalogue when remote content is unavailable.
+      // Drift's native executor is not available on Flutter Web unless a
+      // web database backend is configured. Online web sessions keep remote
+      // data; native platforms fall back to the local cache and sync queue.
+      if (!kIsWeb) {
+        await DocumentRepository.instance.hydrateFromCache();
+        DocumentRepository.instance.startAutoSync();
+      }
     }
+  }
+
+  Future<void> _startStudyTracking(String userId) async {
+    await StatsService.instance.loadGoalForUser(userId);
+    await StudySessionService.instance.startForUser(userId);
   }
 
   Future<void> _hydrateQuizBank() async {
@@ -155,7 +175,11 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
 
   Future<bool> logout() async {
     final result = await _ref.read(logoutUseCaseProvider)(const NoParams());
-    if (result.isRight()) state = const AsyncData(null);
+    if (result.isRight()) {
+      await StudySessionService.instance.clear();
+      StatsService.instance.clearRemoteData();
+      state = const AsyncData(null);
+    }
     return result.isRight();
   }
 

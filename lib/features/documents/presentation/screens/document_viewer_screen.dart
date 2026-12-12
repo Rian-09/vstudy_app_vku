@@ -1,20 +1,17 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pdfx/pdfx.dart';
+import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter_application_1/features/documents/domain/entities/offline_pdf.dart';
-import 'package:flutter_application_1/features/documents/data/models/document.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
-import 'package:flutter_application_1/features/documents/presentation/widgets/document_widgets.dart';
+import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
+import 'package:flutter_application_1/features/documents/data/models/document.dart';
 import 'package:flutter_application_1/features/documents/presentation/providers/document_providers.dart';
+import 'package:flutter_application_1/features/documents/presentation/widgets/document_widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:pdfx/pdfx.dart';
 
-const _viewerPages = [
-  'assets/images/documents/viewer_page_1.png',
-  'assets/images/documents/viewer_page_2.png',
-  'assets/images/documents/viewer_page_3.png',
-];
 const _viewerWarmText = Color(0xFF554336);
 
 class DocumentViewerScreen extends ConsumerStatefulWidget {
@@ -28,10 +25,30 @@ class DocumentViewerScreen extends ConsumerStatefulWidget {
 }
 
 class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
-  final _pageController = PageController();
   int _currentPage = 0;
   bool _showAiHint = true;
+  bool _hasReadPage = false;
+  final DateTime _sessionStartedAt = DateTime.now();
   PdfControllerPinch? _pdfController;
+  late final Future<Uint8List?> _pdfFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _pdfFuture = _loadPdf();
+  }
+
+  Future<Uint8List?> _loadPdf() {
+    final document = ref
+        .read(documentUseCasesProvider)
+        .findById(widget.documentId);
+    if (document == null || document.type.toLowerCase() != 'pdf') {
+      return Future.value(null);
+    }
+    return ref
+        .read(documentUseCasesProvider)
+        .getDocumentBytes(widget.documentId);
+  }
 
   StudyDocument get _document =>
       ref.read(documentUseCasesProvider).findById(widget.documentId) ??
@@ -40,35 +57,65 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   @override
   void dispose() {
     _pdfController?.dispose();
-    _pageController.dispose();
+    if (_hasReadPage) {
+      unawaited(
+        ref
+            .read(documentUseCasesProvider)
+            .recordReadingSession(
+              documentId: widget.documentId,
+              startedAt: _sessionStartedAt,
+              endedAt: DateTime.now(),
+            )
+            .catchError((_) {}),
+      );
+    }
     super.dispose();
   }
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _restoreOfflinePdf();
-    });
-  }
-
-  Future<void> _restoreOfflinePdf() async {
-    final offlinePdf = await ref
-        .read(getOfflineDocumentPathUseCaseProvider)
-        .call(widget.documentId);
-    if (offlinePdf != null && mounted) {
-      _setOfflinePdf(offlinePdf);
-    }
-  }
-
-  void _setOfflinePdf(OfflinePdf offlinePdf) {
-    _pdfController?.dispose();
-    setState(() {
-      final pdf = offlinePdf.bytes != null
-          ? PdfDocument.openData(offlinePdf.bytes!)
-          : PdfDocument.openFile(offlinePdf.filePath!);
-      _pdfController = PdfControllerPinch(document: pdf);
-    });
+  Widget _buildPdfPreview() {
+    return FutureBuilder<Uint8List?>(
+      future: _pdfFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final bytes = snapshot.data;
+        if (bytes == null || bytes.isEmpty) {
+          final message = _document.type.toLowerCase() == 'pdf'
+              ? 'Tài liệu chưa có file PDF hoặc chưa được tải xuống.'
+              : 'Đã lưu tài liệu. Hiện tại ứng dụng chỉ hỗ trợ xem trước PDF.';
+          return Center(
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _viewerWarmText),
+            ),
+          );
+        }
+        _pdfController ??= PdfControllerPinch(
+          document: PdfDocument.openData(bytes),
+        );
+        return PdfViewPinch(
+          controller: _pdfController!,
+          onPageChanged: (page) {
+            setState(() {
+              _currentPage = page - 1;
+              _hasReadPage = true;
+            });
+            unawaited(
+              ref
+                  .read(documentUseCasesProvider)
+                  .updateReadingProgress(
+                    documentId: widget.documentId,
+                    currentPage: page,
+                    totalPages: _pdfController?.pagesCount ?? _document.pages,
+                  )
+                  .catchError((_) {}),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _startDownload() async {
@@ -82,7 +129,29 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     );
     if (offlinePdf == null || !mounted) return;
 
-    _setOfflinePdf(offlinePdf);
+    if (document.filePath == null || document.filePath!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tài liệu này chưa có file PDF trên máy chủ.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      await ref.read(documentUseCasesProvider).downloadDocument(document.id);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không thể tải tài liệu. Vui lòng thử lại khi online.'),
+        ),
+      );
+      return;
+    }
+
+    ref.read(documentUseCasesProvider).markDownloaded(document.id);
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -96,6 +165,17 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
           Navigator.of(context).pushNamed<void>('/documents/library');
         },
         onClose: () => Navigator.of(dialogContext).pop(),
+      ),
+    );
+  }
+
+  void _summarizeCurrentDocument() {
+    final document = _document;
+    Navigator.of(context, rootNavigator: true).pushNamed<void>(
+      '/ai/summary',
+      arguments: AiSummaryRequest(
+        title: document.title,
+        documentId: document.id,
       ),
     );
   }
@@ -116,6 +196,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                 onToggleSaved: () => documentUseCases.toggleSaved(document.id),
                 onOpenLibrary: () =>
                     Navigator.of(context).pushNamed('/documents/library'),
+                onSummarize: _summarizeCurrentDocument,
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -134,24 +215,10 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                           Center(
                             child: SizedBox(
                               width: constraints.maxWidth - 34,
-                              height: _pdfController == null
-                                  ? (constraints.maxWidth - 34) * .562
-                                  : constraints.maxHeight * .75,
+                              height: 460,
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
-                                child: _pdfController == null
-                                    ? PageView.builder(
-                                        controller: _pageController,
-                                        itemCount: _viewerPages.length,
-                                        onPageChanged: (page) =>
-                                            setState(() => _currentPage = page),
-                                        itemBuilder: (context, index) =>
-                                            Image.asset(
-                                              _viewerPages[index],
-                                              fit: BoxFit.cover,
-                                            ),
-                                      )
-                                    : PdfViewPinch(controller: _pdfController!),
+                                child: _buildPdfPreview(),
                               ),
                             ),
                           ),
@@ -200,12 +267,14 @@ class _ViewerHeader extends StatelessWidget {
     required this.onBack,
     required this.onToggleSaved,
     required this.onOpenLibrary,
+    required this.onSummarize,
   });
 
   final StudyDocument document;
   final VoidCallback onBack;
   final VoidCallback onToggleSaved;
   final VoidCallback onOpenLibrary;
+  final VoidCallback onSummarize;
 
   @override
   Widget build(BuildContext context) {
@@ -263,15 +332,38 @@ class _ViewerHeader extends StatelessWidget {
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: IconButton(
-              onPressed: onOpenLibrary,
-              tooltip: 'Thư viện tài liệu',
-              padding: EdgeInsets.zero,
-              icon: SvgPicture.asset(
-                'assets/images/documents/library_bookmarks.svg',
-                width: 22,
-                height: 22,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  onPressed: onSummarize,
+                  tooltip: 'Tóm tắt bằng AI',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 34,
+                    height: 44,
+                  ),
+                  icon: const Icon(
+                    Icons.auto_awesome,
+                    size: 20,
+                    color: AuthColors.navy,
+                  ),
+                ),
+                IconButton(
+                  onPressed: onOpenLibrary,
+                  tooltip: 'Thư viện tài liệu',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 30,
+                    height: 44,
+                  ),
+                  icon: SvgPicture.asset(
+                    'assets/images/documents/library_bookmarks.svg',
+                    width: 22,
+                    height: 22,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../theme/auth_theme.dart';
@@ -426,21 +426,19 @@ class AuthSwitchPrompt extends StatelessWidget {
           Flexible(
             child: Text(
               prompt,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: AuthTextStyles.body,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: onPressed,
-            style: TextButton.styleFrom(
-              foregroundColor: AuthColors.navy,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              textStyle: AuthTextStyles.label,
-            ),
-            child: Text(action),
-          ),
+              onPressed: onPressed,
+              style: TextButton.styleFrom(
+                foregroundColor: AuthColors.navy,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                textStyle: AuthTextStyles.label,
+              ),
+              child: Text(action)),
         ],
       ),
     );

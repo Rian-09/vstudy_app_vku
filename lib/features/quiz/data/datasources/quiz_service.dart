@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -128,35 +130,7 @@ class QuizService extends ChangeNotifier {
     ),
   ];
 
-  static final recentResults = [
-    QuizResult(
-      examId: 'law-exam-2',
-      correctCount: 9,
-      wrongCount: 1,
-      skippedCount: 0,
-      durationMinutes: 18,
-      score: 9,
-      completedAt: DateTime(2026, 11, 3),
-    ),
-    QuizResult(
-      examId: 'law-exam-1',
-      correctCount: 4,
-      wrongCount: 6,
-      skippedCount: 0,
-      durationMinutes: 25,
-      score: 4,
-      completedAt: DateTime(2026, 11, 4),
-    ),
-    QuizResult(
-      examId: 'philosophy-exam-1',
-      correctCount: 9,
-      wrongCount: 1,
-      skippedCount: 0,
-      durationMinutes: 21,
-      score: 9,
-      completedAt: DateTime(2026, 11, 2),
-    ),
-  ];
+  static final recentResults = <QuizResult>[];
 
   Future<void> hydrateFromSupabase(
     SupabaseClient client, {
@@ -172,7 +146,11 @@ class QuizService extends ChangeNotifier {
         .select()
         .eq('is_published', true)
         .order('created_at');
-    final questionRows = await client.from('quiz_questions').select();
+    final questionRows = await client
+        .from('quiz_questions')
+        .select()
+        .order('sort_order')
+        .order('created_at');
     final optionRows = await client.from('quiz_options').select();
 
     final optionsByQuestion = <String, List<Map<String, dynamic>>>{};
@@ -187,8 +165,11 @@ class QuizService extends ChangeNotifier {
       final row = Map<String, dynamic>.from(raw);
       final options = optionsByQuestion[row['id'] as String] ?? const [];
       final orderedOptions = [...options]
-        ..sort((first, second) =>
-            (first['option_index'] as int).compareTo(second['option_index'] as int));
+        ..sort(
+          (first, second) => (first['option_index'] as int).compareTo(
+            second['option_index'] as int,
+          ),
+        );
       if (orderedOptions.length != 4) continue;
       final question = Question(
         id: row['id'] as String,
@@ -204,7 +185,9 @@ class QuizService extends ChangeNotifier {
         ),
         explanation: row['explanation'] as String? ?? '',
       );
-      questionsByQuiz.putIfAbsent(row['quiz_id'] as String, () => []).add(question);
+      questionsByQuiz
+          .putIfAbsent(row['quiz_id'] as String, () => [])
+          .add(question);
     }
 
     final quizRowsBySubject = <String, List<Map<String, dynamic>>>{};
@@ -229,6 +212,8 @@ class QuizService extends ChangeNotifier {
           durationMinutes: row['duration_minutes'] as int? ?? 30,
           difficulty: 0,
           questions: questions,
+          mode: row['mode'] == 'exam' ? QuizMode.exam : QuizMode.practice,
+          shuffleOptions: row['shuffle_options'] as bool? ?? false,
         ),
       );
     }
@@ -292,15 +277,65 @@ class QuizService extends ChangeNotifier {
         .select()
         .eq('owner_id', userId)
         .order('completed_at', ascending: false);
+    final attemptRows = (rows as List)
+        .map((raw) => Map<String, dynamic>.from(raw))
+        .toList(growable: false);
+    final attemptIds = attemptRows
+        .map((row) => row['id'] as String?)
+        .whereType<String>()
+        .toList(growable: false);
+    final answerRows = attemptIds.isEmpty
+        ? const <dynamic>[]
+        : await client
+              .from('attempt_answers')
+              .select(
+                'attempt_id, question_id, selected_option_index, is_correct',
+              )
+              .inFilter('attempt_id', attemptIds);
+    final answersByAttempt = <String, Map<String, Map<String, dynamic>>>{};
+    for (final raw in answerRows) {
+      final answer = Map<String, dynamic>.from(raw);
+      answersByAttempt.putIfAbsent(
+        answer['attempt_id'] as String,
+        () => {},
+      )[answer['question_id'] as String] = answer;
+    }
     final remoteResults = <QuizResult>[];
-    for (final raw in rows as List) {
-      final row = Map<String, dynamic>.from(raw);
+    _savedWrongQuestions.clear();
+    for (final row in attemptRows) {
       final completedAt = row['completed_at'] as String?;
       if (completedAt == null) continue;
+      final examId = row['quiz_id'] as String;
+      final exam = examById(examId);
+      final storedAnswers = answersByAttempt[row['id'] as String?] ?? const {};
+      final orderedAnswers =
+          exam?.questions
+              .map((question) => storedAnswers[question.id])
+              .toList(growable: false) ??
+          const <Map<String, dynamic>?>[];
+      final answerIndexes = orderedAnswers
+          .map((answer) => (answer?['selected_option_index'] as num?)?.toInt())
+          .toList(growable: false);
+      if (exam != null) {
+        final subjectWrong = _savedWrongQuestions.putIfAbsent(
+          exam.subjectId,
+          () => <String, Question>{},
+        );
+        for (var index = 0; index < exam.questions.length; index++) {
+          final question = exam.questions[index];
+          final answer = answerIndexes[index];
+          if (answer != null && answer != question.correctIndex) {
+            final previous = subjectWrong[question.id]?.wrongCount ?? 0;
+            subjectWrong[question.id] = question.copyWith(
+              previousAnswerIndex: answer,
+              wrongCount: previous + 1,
+            );
+          }
+        }
+      }
       remoteResults.add(
         QuizResult(
-          attemptId: row['id'] as String,
-          examId: row['quiz_id'] as String,
+          examId: examId,
           correctCount: (row['correct_count'] as num?)?.toInt() ?? 0,
           wrongCount: (row['wrong_count'] as num?)?.toInt() ?? 0,
           skippedCount: (row['skipped_count'] as num?)?.toInt() ?? 0,
@@ -309,6 +344,7 @@ class QuizService extends ChangeNotifier {
           durationSeconds: (row['duration_seconds'] as num?)?.toInt() ?? 0,
           score: (row['score'] as num? ?? 0).toDouble(),
           completedAt: DateTime.parse(completedAt).toLocal(),
+          answers: answerIndexes,
         ),
       );
     }
@@ -376,9 +412,16 @@ class QuizService extends ChangeNotifier {
   void startSession(String examId, {bool timed = false}) {
     final exam = examById(examId);
     if (exam == null) throw ArgumentError.value(examId, 'examId');
-    _activeExam = exam;
-    _answers = List<int?>.filled(exam.questions.length, null);
-    _checkedQuestions = List<bool>.filled(exam.questions.length, false);
+    final sessionExam = exam.shuffleOptions
+        ? exam.copyWith(
+            questions: exam.questions
+                .map((question) => question.shuffleOptions())
+                .toList(growable: false),
+          )
+        : exam;
+    _activeExam = sessionExam;
+    _answers = List<int?>.filled(sessionExam.questions.length, null);
+    _checkedQuestions = List<bool>.filled(sessionExam.questions.length, false);
     _currentQuestionIndex = 0;
     _startedAt = DateTime.now();
     _isTimed = timed;
@@ -478,6 +521,59 @@ class QuizService extends ChangeNotifier {
     notifyListeners();
     return result;
   }
+
+  Future<void> _persistResult(QuizResult result, Exam exam) async {
+    try {
+      final client = Supabase.instance.client;
+      final userId = client.auth.currentUser?.id;
+      if (userId == null || !_isUuid(exam.id)) return;
+
+      final attempt = await client
+          .from('quiz_attempts')
+          .insert({
+            'owner_id': userId,
+            'quiz_id': exam.id,
+            'started_at': (_startedAt ?? result.completedAt)
+                .toUtc()
+                .toIso8601String(),
+            'completed_at': result.completedAt.toUtc().toIso8601String(),
+            'score': result.score,
+            'correct_count': result.correctCount,
+            'wrong_count': result.wrongCount,
+            'skipped_count': result.skippedCount,
+            'duration_seconds': result.durationSeconds,
+          })
+          .select('id')
+          .single();
+      final attemptId = attempt['id'] as String;
+      final answers = <Map<String, dynamic>>[];
+      for (var index = 0; index < exam.questions.length; index++) {
+        final answer = index < result.answers.length
+            ? result.answers[index]
+            : null;
+        final selectedOptionIndex = answer == null
+            ? null
+            : exam.questions[index].optionOrder[answer];
+        answers.add({
+          'attempt_id': attemptId,
+          'question_id': exam.questions[index].id,
+          'selected_option_index': selectedOptionIndex,
+          'is_correct': answer == null
+              ? null
+              : answer == exam.questions[index].correctIndex,
+        });
+      }
+      if (answers.isNotEmpty) {
+        await client.from('attempt_answers').insert(answers);
+      }
+    } catch (_) {
+      // The local result remains available when the network is unavailable.
+    }
+  }
+
+  static bool _isUuid(String value) => RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  ).hasMatch(value);
 
   /// Starts a deterministic mock exam created by the AI assistant.
   /// The generated exam intentionally uses the existing question bank so the
