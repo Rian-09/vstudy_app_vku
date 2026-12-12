@@ -522,6 +522,7 @@ class QuizService extends ChangeNotifier {
     return result;
   }
 
+    // ignore: unused_element
   Future<void> _persistResult(QuizResult result, Exam exam) async {
     try {
       final client = Supabase.instance.client;
