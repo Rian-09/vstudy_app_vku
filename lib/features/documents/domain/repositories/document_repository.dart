@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import '../../data/models/document.dart';
-import '../entities/offline_pdf.dart';
 
 abstract interface class DocumentRepositoryContract {
   List<StudyDocument> get documents;

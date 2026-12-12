@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
-import 'package:flutter_application_1/features/documents/presentation/providers/document_providers.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 
 const _gold = Color(0xFFDFA841);
@@ -622,45 +621,64 @@ class AiHintBanner extends StatelessWidget {
   }
 }
 
-class DownloadSheet extends ConsumerStatefulWidget {
+class DownloadSheet extends StatefulWidget {
   const DownloadSheet({super.key, required this.document});
 
   final StudyDocument document;
 
   @override
-  ConsumerState<DownloadSheet> createState() => _DownloadSheetState();
+  State<DownloadSheet> createState() => _DownloadSheetState();
 }
 
-class _DownloadSheetState extends ConsumerState<DownloadSheet> {
+class _DownloadSheetState extends State<DownloadSheet> {
   static const _formats = [
     (
-      'PDF gốc',
-      'Tệp đã xuất bản cho tài liệu này',
-      'Lưu tệp PDF vào bộ nhớ ứng dụng để có thể mở khi ngoại tuyến.',
+      'Bản PDF chuẩn',
+      '43 MB',
+      'Chất lượng cao, đầy đủ sơ đồ, hình ảnh & công thức trích dẫn chuẩn V-Study',
+    ),
+    (
+      'Bản nén',
+      '8.2 MB',
+      'Tối ưu đọc mượt trên thiết bị di động, tải siêu tốc qua mạng 5G',
+    ),
+    (
+      'Bản tóm tắt cốt lõi của AI',
+      '2.1 MB',
+      '15 trang Mindmap học nhanh & 80 câu trắc nghiệm trọng tâm',
     ),
   ];
 
+  int _selectedFormat = 0;
+  bool _includeNotes = true;
+  bool _saveOffline = true;
   bool _isDownloading = false;
-  Object? _downloadError;
+  double _progress = 0;
+  Timer? _timer;
 
-  Future<void> _startDownload() async {
+  void _startDownload() {
     if (_isDownloading) return;
-    setState(() {
-      _isDownloading = true;
-      _downloadError = null;
+    setState(() => _isDownloading = true);
+    const ticks = 20;
+    var tick = 0;
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+      tick++;
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _progress = tick / ticks);
+      if (tick >= ticks) {
+        timer.cancel();
+        Navigator.of(context).pop(true);
+      }
     });
-    try {
-      final offlinePdf = await ref
-          .read(downloadDocumentUseCaseProvider)
-          .call(widget.document.id);
-      if (mounted) Navigator.of(context).pop(offlinePdf);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _isDownloading = false;
-        _downloadError = error;
-      });
-    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -737,7 +755,7 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              '${widget.document.size}  •  ${widget.document.pages} trang',
+                              '${_formats[_selectedFormat].$2}  •  ${widget.document.pages} trang',
                               style: const TextStyle(
                                 fontFamily: 'Inter',
                                 fontSize: 11,
@@ -756,27 +774,33 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
                     style: _SheetStyles.section,
                   ),
                   const SizedBox(height: 14),
-                  _DownloadOption(
-                    title: _formats.single.$1,
-                    size: widget.document.size,
-                    detail: _formats.single.$3,
-                    selected: true,
-                    onTap: () {},
-                  ),
-                  const SizedBox(height: 18),
-                  if (_downloadError != null) ...[
-                    Text(
-                      'Không thể tải tài liệu: $_downloadError',
-                      style: const TextStyle(
-                        color: Color(0xFFB42318),
-                        fontSize: 12,
-                      ),
+                  for (var index = 0; index < _formats.length; index++) ...[
+                    if (index > 0) const SizedBox(height: 12),
+                    _DownloadOption(
+                      title: _formats[index].$1,
+                      size: _formats[index].$2,
+                      detail: _formats[index].$3,
+                      selected: _selectedFormat == index,
+                      onTap: () => setState(() => _selectedFormat = index),
                     ),
-                    const SizedBox(height: 10),
                   ],
+                  const SizedBox(height: 18),
+                  const Text('Tùy chọn bổ sung', style: _SheetStyles.section),
+                  const SizedBox(height: 10),
+                  _AdditionalOption(
+                    value: _includeNotes,
+                    label: 'Tải kèm lời giải chi tiết & ghi chú đầy đủ các nội dung',
+                    onChanged: (value) => setState(() => _includeNotes = value),
+                  ),
+                  _AdditionalOption(
+                    value: _saveOffline,
+                    label: "Lưu vào thư mục 'Tài liệu ôn thi' offline",
+                    onChanged: (value) => setState(() => _saveOffline = value),
+                  ),
                   const Spacer(),
                   if (_isDownloading) ...[
                     LinearProgressIndicator(
+                      value: _progress,
                       minHeight: 4,
                       color: _gold,
                       backgroundColor: const Color(0xFFECE8E0),
@@ -795,8 +819,8 @@ class _DownloadSheetState extends ConsumerState<DownloadSheet> {
                       ),
                       label: Text(
                         _isDownloading
-                            ? 'Đang tải PDF...'
-                            : 'Tải và lưu ngoại tuyến (${widget.document.size})',
+                            ? 'Đang tải ${(100 * _progress).round()}%'
+                            : 'Xác nhận tải về (${_formats[_selectedFormat].$2})',
                       ),
                       style: FilledButton.styleFrom(
                         backgroundColor: _gold,
@@ -1159,6 +1183,52 @@ class _DownloadOption extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AdditionalOption extends StatelessWidget {
+  const _AdditionalOption({
+    required this.value,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final String label;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: SizedBox(
+        height: 55,
+        child: Row(
+          children: [
+            SvgPicture.asset(
+              '${_docAsset}sheet_check.svg',
+              width: 21,
+              height: 21,
+              colorFilter: value
+                  ? null
+                  : const ColorFilter.mode(Color(0xFFE8E3DA), BlendMode.srcIn),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  height: 16 / 12,
+                  color: Color(0xFF1C1C17),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,3 +1,5 @@
+
+import 'package:flutter_application_1/core/database/database_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 

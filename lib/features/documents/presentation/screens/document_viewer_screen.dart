@@ -120,14 +120,14 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
 
   Future<void> _startDownload() async {
     final document = _document;
-    final offlinePdf = await showModalBottomSheet<OfflinePdf>(
+    final started = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => DownloadSheet(document: document),
     );
-    if (offlinePdf == null || !mounted) return;
+    if (started != true || !mounted) return;
 
     if (document.filePath == null || document.filePath!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(

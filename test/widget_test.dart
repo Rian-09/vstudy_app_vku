@@ -37,15 +37,53 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 
-import 'package:flutter_application_1/features/auth/presentation/screens/login_screen.dart';
-import 'package:flutter_application_1/main.dart';
-
 void main() {
-  testWidgets('application starts at splash and opens login', (tester) async {
+  test('demo and registered accounts authenticate with normalized emails', () {
+    final authService = AuthService.instance;
+
+    expect(
+      authService.login(email: ' People@Gmail.com ', password: 'admin123'),
+      isTrue,
+    );
+    expect(authService.currentUserName, 'Tom');
+    expect(
+      authService.register(
+        name: 'Taylor',
+        email: ' PEOPLE@gmail.com ',
+        password: 'other-pass',
+      ),
+      isFalse,
+    );
+
+    expect(
+      authService.register(
+        name: 'Alex',
+        email: 'alex@example.com',
+        password: 'registered-pass',
+      ),
+      isTrue,
+    );
+    expect(
+      authService.login(
+        email: ' ALEX@EXAMPLE.COM ',
+        password: 'registered-pass',
+      ),
+      isTrue,
+    );
+    expect(authService.currentUserName, 'Alex');
+    expect(
+      authService.login(email: 'people@gmail.com', password: 'wrong'),
+      isFalse,
+    );
+  });
+
+  testWidgets('splash animates to the login screen', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(const MyApp());
 
     expect(find.text('V - Study'), findsOneWidget);
-    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.text('Đăng nhập'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 2800));
     await tester.pumpAndSettle();

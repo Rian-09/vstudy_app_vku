@@ -7,7 +7,7 @@ import 'package:flutter_application_1/features/schedule/presentation/providers/s
 import 'package:flutter_application_1/features/schedule/presentation/widgets/calendar_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-
+import 'package:uuid/uuid.dart';
 const _formNavy = Color(0xFF1F2A44);
 
 class EventFormScreen extends ConsumerStatefulWidget {

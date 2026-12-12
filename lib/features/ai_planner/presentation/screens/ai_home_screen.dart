@@ -1,3 +1,4 @@
+import 'package:flutter_application_1/features/ai_planner/presentation/screens/scan_schedule_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/presentation/main_shell.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';

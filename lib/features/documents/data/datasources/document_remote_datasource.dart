@@ -1,20 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'dart:typed_data';
 
 import '../models/document.dart';
 
 /// Lưu metadata trên Postgres và tệp trong private Storage.
 class DocumentRemoteDataSource {
-  const DocumentRemoteDataSource(this._client) : _clientProvider = null;
+  const DocumentRemoteDataSource(this._client);
 
-  const DocumentRemoteDataSource.lazy(this._clientProvider) : _client = null;
-
-  final SupabaseClient? _client;
-  final SupabaseClient Function()? _clientProvider;
-
-  SupabaseClient get _supabaseClient => _client ?? _clientProvider!();
+  final SupabaseClient _client;
 
   Future<List<StudyDocument>> fetchDocuments() async {
     final rows = await _client

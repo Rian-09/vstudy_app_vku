@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/widgets/auth_widgets.dart';
 import '../../../schedule/data/models/calendar_event.dart';
 import '../../../schedule/presentation/providers/schedule_providers.dart';
@@ -9,6 +9,7 @@ import '../../data/models/ai_models.dart';
 import '../providers/ai_planner_providers.dart';
 import '../widgets/ai_widgets.dart';
 import 'ai_create_test_screen.dart';
+import 'package:uuid/uuid.dart';
 
 class AiRoadmapScreen extends ConsumerStatefulWidget {
   const AiRoadmapScreen({super.key});
