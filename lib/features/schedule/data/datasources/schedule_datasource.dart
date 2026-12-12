@@ -55,7 +55,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
 
   final SupabaseClient _client;
 
-  String get _ownerId {
+  String get ownerId {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) {
       throw const AuthException('Phiên đăng nhập đã hết hạn.');
@@ -68,7 +68,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
     final rows = await _client
         .from('deadlines')
         .select()
-        .eq('owner_id', _ownerId)
+        .eq('owner_id', ownerId)
         .order('starts_at');
     return (rows as List)
         .map((row) => _fromRow(Map<String, dynamic>.from(row)))
@@ -81,14 +81,14 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
         .from('deadlines')
         .select()
         .eq('id', id)
-        .eq('owner_id', _ownerId)
+        .eq('owner_id', ownerId)
         .maybeSingle();
     return row == null ? null : _fromRow(Map<String, dynamic>.from(row));
   }
 
   @override
   Future<void> addEvent(ScheduleEvent event) async {
-    await _client.from('deadlines').insert(_toRow(event));
+    await _client.from('deadlines').upsert(_toRow(event), onConflict: 'id');
   }
 
   Future<void> upsertEvent(ScheduleEvent event) async {
@@ -97,11 +97,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
 
   @override
   Future<void> updateEvent(ScheduleEvent event) async {
-    await _client
-        .from('deadlines')
-        .update(_toRow(event))
-        .eq('id', event.id)
-        .eq('owner_id', _ownerId);
+    await _client.from('deadlines').upsert(_toRow(event), onConflict: 'id');
   }
 
   @override
@@ -110,16 +106,20 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
         .from('deadlines')
         .delete()
         .eq('id', id)
-        .eq('owner_id', _ownerId);
+        .eq('owner_id', ownerId);
   }
 
   @override
   Future<void> updateStatus(String id, ScheduleEventStatus status) async {
     await _client
         .from('deadlines')
-        .update({'status': status.name})
+        .update({
+          'status': status == ScheduleEventStatus.inProgress
+              ? 'in_progress'
+              : status.name,
+        })
         .eq('id', id)
-        .eq('owner_id', _ownerId);
+        .eq('owner_id', ownerId);
   }
 
   ScheduleEvent _fromRow(Map<String, dynamic> row) {
@@ -143,6 +143,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
       reminder: row['reminder_label'] as String? ?? 'Không nhắc trước',
       checklist: checklist,
       status: _statusFromRow(row['status'] as String?),
+      updatedAt: DateTime.tryParse(row['updated_at'] as String? ?? '')?.toLocal(),
     );
   }
 
@@ -151,7 +152,8 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
         ? event.endsAt
         : event.startsAt;
     return {
-      'owner_id': _ownerId,
+      'id': event.id,
+      'owner_id': ownerId,
       'title': event.title,
       'subject_name': event.subject,
       'description': event.note,
@@ -164,6 +166,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
       'repeat_rule': event.repeat,
       'reminder_label': event.reminder,
       'checklist': event.checklist,
+      'updated_at': (event.updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
       'priority': _priorityFor(dueAt),
       'status': event.status == ScheduleEventStatus.inProgress
           ? 'in_progress'

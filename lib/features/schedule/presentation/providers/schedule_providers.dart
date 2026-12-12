@@ -1,37 +1,36 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../data/datasources/calendar_service.dart';
+import '../../../../core/database/database_provider.dart';
+import '../../data/datasources/offline_first_schedule_datasource.dart';
 import '../../data/datasources/schedule_datasource.dart';
+import '../../data/datasources/schedule_local_datasource.dart';
 import '../../data/datasources/reminder_service.dart';
 import '../../data/models/calendar_event.dart';
-import '../../data/datasources/offline_schedule_datasource.dart';
-import '../../data/local/schedule_database.dart';
 import '../../data/repositories/schedule_repository_impl.dart';
 import '../../domain/entities/schedule_event.dart';
 import '../../domain/repositories/schedule_repository.dart';
 import '../../domain/usecases/schedule_usecases.dart';
 import '../../domain/usecases/filter_schedule_events_usecase.dart';
 
+final scheduleNetworkStatusProvider = StateProvider<bool?>((ref) => null);
+final scheduleSyncErrorProvider = StateProvider<String?>((ref) => null);
+
 final scheduleRepositoryProvider = Provider<ScheduleRepository>((ref) {
-  const url = String.fromEnvironment('SUPABASE_URL');
-  const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-  if (url.isEmpty || anonKey.isEmpty) {
-    return ScheduleRepositoryImpl(
-      LocalScheduleDataSource(CalendarService.instance),
-    );
-  }
-  if (kIsWeb) {
-    return ScheduleRepositoryImpl(
-      SupabaseScheduleDataSource(Supabase.instance.client),
-    );
-  }
-  final dataSource = OfflineScheduleDataSource(
-    database: ScheduleDatabase.instance,
-    client: Supabase.instance.client,
-  )..startAutoSync();
+  final dataSource = OfflineFirstScheduleDataSource(
+    localDataSource: ScheduleLocalDataSource(ref.watch(appDatabaseProvider)),
+    remoteDataSource: SupabaseScheduleDataSource(Supabase.instance.client),
+    connectivity: Connectivity(),
+    onNetworkStatusChanged: (isOnline) {
+      ref.read(scheduleNetworkStatusProvider.notifier).state = isOnline;
+    },
+    onSyncErrorChanged: (message) {
+      ref.read(scheduleSyncErrorProvider.notifier).state = message;
+    },
+  );
+  dataSource.start();
   ref.onDispose(dataSource.dispose);
   return ScheduleRepositoryImpl(dataSource);
 });
@@ -55,25 +54,22 @@ final filterScheduleEventsUseCaseProvider = Provider(
   (ref) => const FilterScheduleEventsUseCase(),
 );
 
-final scheduleControllerProvider =
-    StateNotifierProvider<ScheduleController, AsyncValue<List<CalendarEvent>>>((
-      ref,
-    ) {
-      final controller = ScheduleController(
-        getEvents: ref.watch(getScheduleEventsUseCaseProvider),
-        addEvent: ref.watch(addScheduleEventUseCaseProvider),
-        updateEvent: ref.watch(updateScheduleEventUseCaseProvider),
-        deleteEvent: ref.watch(deleteScheduleEventUseCaseProvider),
-        reminderService: ReminderService.instance,
-        updateStatus: ref.watch(updateScheduleStatusUseCaseProvider),
-        filterEvents: ref.watch(filterScheduleEventsUseCaseProvider),
-      );
-      controller.load();
-      return controller;
-    });
+final scheduleControllerProvider = StateNotifierProvider<ScheduleController,
+    AsyncValue<List<CalendarEvent>>>((ref) {
+  final controller = ScheduleController(
+    getEvents: ref.watch(getScheduleEventsUseCaseProvider),
+    addEvent: ref.watch(addScheduleEventUseCaseProvider),
+    updateEvent: ref.watch(updateScheduleEventUseCaseProvider),
+    deleteEvent: ref.watch(deleteScheduleEventUseCaseProvider),
+    reminderService: ReminderService.instance,
+    updateStatus: ref.watch(updateScheduleStatusUseCaseProvider),
+    filterEvents: ref.watch(filterScheduleEventsUseCaseProvider),
+  );
+  controller.load();
+  return controller;
+});
 
-class ScheduleController
-    extends StateNotifier<AsyncValue<List<CalendarEvent>>> {
+class ScheduleController extends StateNotifier<AsyncValue<List<CalendarEvent>>> {
   ScheduleController({
     required this._getEvents,
     required this._addEvent,
@@ -150,10 +146,9 @@ class ScheduleController
   }
 
   List<CalendarEvent> _sortedModels(List<ScheduleEvent> events) =>
-      _filterEvents(
-        events,
-        const ScheduleEventFilter(),
-      ).map(_toModel).toList(growable: false);
+      _filterEvents(events, const ScheduleEventFilter())
+          .map(_toModel)
+          .toList(growable: false);
 }
 
 ScheduleEvent _toEntity(CalendarEvent event) => ScheduleEvent(

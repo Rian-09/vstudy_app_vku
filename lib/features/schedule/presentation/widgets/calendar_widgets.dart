@@ -109,17 +109,32 @@ class EventBlock extends StatelessWidget {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      event.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 12,
-                        height: 16 / 12,
-                        fontWeight: FontWeight.w700,
-                        color: _calendarNavy,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            event.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 12,
+                              height: 16 / 12,
+                              fontWeight: FontWeight.w700,
+                              color: _calendarNavy,
+                            ),
+                          ),
+                        ),
+                        if (!event.isSynced)
+                          const Tooltip(
+                            message: 'Chưa đồng bộ',
+                            child: Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 14,
+                              color: Color(0xFF8A5A00),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(

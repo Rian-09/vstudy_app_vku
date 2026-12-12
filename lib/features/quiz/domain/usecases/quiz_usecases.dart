@@ -31,6 +31,6 @@ class QuizUseCases {
   bool checkCurrentAnswer() => _repository.checkCurrentAnswer();
   void goToQuestion(int index) => _repository.goToQuestion(index);
   bool nextQuestion() => _repository.nextQuestion();
-  QuizResult submitQuiz({DateTime? completedAt}) =>
+  Future<QuizResult> submitQuiz({DateTime? completedAt}) =>
       _repository.submitQuiz(completedAt: completedAt);
 }

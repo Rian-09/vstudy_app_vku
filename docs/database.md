@@ -181,5 +181,32 @@ All owner tables use `auth.uid()` checks. Admin checks use the existing
 The schema uses `updated_at` triggers and indexes for owner/date, subject,
 publication, quiz ordering, attempts, and document progress queries.
 
-Conflict resolution for the later offline-sync phase is last-write-wins by
-`updated_at`; this migration does not yet add the local Drift queue.
+## Offline schedule storage and sync
+
+The app's Drift database stores schedule events in `cached_schedule_events`
+scoped by `owner_id`. Creates, updates, status changes, and deletes are written
+locally first and recorded in `pending_sync_operations`; delete entries remain
+as tombstones until the remote delete succeeds. The queue is owner-scoped and
+coalesces repeated edits for the same event.
+Downloaded document files are kept under the app support directory, with
+document ID and local path indexed in Drift's `offline_documents` table.
+The most recently fetched published quiz bank, including answer options and
+explanations, is cached in Drift's `cached_quiz_banks` table. Quiz results and
+their selected answers are stored in `cached_quiz_attempts` before the result
+screen is shown. Authenticated attempts with UUID-backed quiz/question IDs are
+queued in `pending_sync_operations`; successful upserts mark the local attempt
+synced and remove the queue entry in one transaction. Local-only or synthetic
+exams remain on-device and are not sent to Supabase. Attempt sync is idempotent
+by attempt ID and `(attempt_id, question_id)`, and failed operations retry with
+exponential backoff. A failed quiz-bank refresh restores the cache so downloaded
+questions remain available offline.
+
+AI study plans are cached in `cached_ai_study_plans`, keyed by authenticated
+owner. See [AI planner setup](./ai-planner.md) for Edge Function deployment,
+Gemini secret configuration, authorization, and fallback behavior.
+
+When connectivity returns, the schedule datasource reconciles remote rows and
+pushes due operations. Conflicts use last-write-wins by `updated_at`; equal
+timestamps keep the local operation. Failed operations remain queued and retry
+with exponential backoff capped at 256 seconds. Drift schema migrations retain
+the previously cached offline documents while adding these schedule tables.

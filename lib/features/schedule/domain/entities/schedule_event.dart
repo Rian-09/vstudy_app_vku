@@ -18,6 +18,8 @@ class ScheduleEvent {
     required this.reminder,
     required this.checklist,
     this.status = ScheduleEventStatus.todo,
+    this.updatedAt,
+    this.isSynced = true,
   });
 
   final String id;
@@ -33,6 +35,8 @@ class ScheduleEvent {
   final String reminder;
   final List<String> checklist;
   final ScheduleEventStatus status;
+  final DateTime? updatedAt;
+  final bool isSynced;
 
   ScheduleEvent copyWith({
     String? title,
@@ -47,6 +51,8 @@ class ScheduleEvent {
     String? reminder,
     List<String>? checklist,
     ScheduleEventStatus? status,
+    DateTime? updatedAt,
+    bool? isSynced,
   }) => ScheduleEvent(
     id: id,
     title: title ?? this.title,
@@ -61,5 +67,7 @@ class ScheduleEvent {
     reminder: reminder ?? this.reminder,
     checklist: checklist ?? this.checklist,
     status: status ?? this.status,
+    updatedAt: updatedAt ?? this.updatedAt,
+    isSynced: isSynced ?? this.isSynced,
   );
 }

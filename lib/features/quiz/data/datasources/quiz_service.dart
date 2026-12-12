@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
+import 'quiz_local_datasource.dart';
 import '../models/quiz_models.dart';
 
 class QuizService extends ChangeNotifier {
@@ -130,7 +132,10 @@ class QuizService extends ChangeNotifier {
 
   static final recentResults = <QuizResult>[];
 
-  Future<void> hydrateFromSupabase(SupabaseClient client) async {
+  Future<void> hydrateFromSupabase(
+    SupabaseClient client, {
+    required QuizLocalDataSource localDataSource,
+  }) async {
     final subjectRows = await client
         .from('subjects')
         .select()
@@ -237,11 +242,34 @@ class QuizService extends ChangeNotifier {
     if (remoteSubjects.isEmpty) return;
     subjects = remoteSubjects;
     exams = remoteExams;
-    await _hydrateAttemptHistory(client);
+    await localDataSource.savePublishedBank(
+      subjects: remoteSubjects,
+      exams: remoteExams,
+    );
+    await _hydrateAttemptHistory(client, localDataSource);
     notifyListeners();
   }
 
-  Future<void> _hydrateAttemptHistory(SupabaseClient client) async {
+  Future<bool> hydrateFromCache(
+    QuizLocalDataSource localDataSource, {
+    String ownerId = 'local',
+  }) async {
+    final bank = await localDataSource.loadPublishedBank();
+    if (bank != null) {
+      subjects = bank.subjects;
+      exams = bank.exams;
+    }
+    recentResults
+      ..clear()
+      ..addAll(await localDataSource.loadAttempts(ownerId));
+    notifyListeners();
+    return bank != null;
+  }
+
+  Future<void> _hydrateAttemptHistory(
+    SupabaseClient client,
+    QuizLocalDataSource localDataSource,
+  ) async {
     final userId = client.auth.currentUser?.id;
     if (userId == null) return;
     final rows = await client
@@ -320,9 +348,24 @@ class QuizService extends ChangeNotifier {
         ),
       );
     }
+    for (final result in remoteResults) {
+      await localDataSource.saveRemoteAttempt(
+        ownerId: userId,
+        result: result,
+        quizId: result.examId,
+      );
+    }
+    final localResults = await localDataSource.loadAttempts(userId);
+    final resultsById = <String, QuizResult>{
+      for (final result in remoteResults)
+        if (result.attemptId != null) result.attemptId!: result,
+      for (final result in localResults)
+        if (result.attemptId != null) result.attemptId!: result,
+    };
     recentResults
       ..clear()
-      ..addAll(remoteResults);
+      ..addAll(resultsById.values)
+      ..sort((first, second) => second.completedAt.compareTo(first.completedAt));
   }
 
   static String _subjectImage(String code) => switch (code) {
@@ -471,14 +514,15 @@ class QuizService extends ChangeNotifier {
       durationSeconds: elapsedSeconds,
       topicCorrectCounts: Map.unmodifiable(topicCorrectCounts),
       topicTotalCounts: Map.unmodifiable(topicTotalCounts),
+      attemptId: const Uuid().v4(),
     );
     _lastResult = result;
     recentResults.insert(0, result);
-    unawaited(_persistResult(result, exam));
     notifyListeners();
     return result;
   }
 
+    // ignore: unused_element
   Future<void> _persistResult(QuizResult result, Exam exam) async {
     try {
       final client = Supabase.instance.client;

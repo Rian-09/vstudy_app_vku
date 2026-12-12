@@ -17,10 +17,11 @@ abstract interface class QuizRepository {
   List<Exam> examsForSubject(String subjectId);
   List<Question> questionsForExam(String examId);
   List<Question> wrongQuestionsForSubject(String subjectId);
+  Future<void> loadPublishedBank();
   void startSession(String examId, {bool timed = false});
   void selectAnswer(int optionIndex);
   bool checkCurrentAnswer();
   void goToQuestion(int index);
   bool nextQuestion();
-  QuizResult submitQuiz({DateTime? completedAt});
+  Future<QuizResult> submitQuiz({DateTime? completedAt});
 }
