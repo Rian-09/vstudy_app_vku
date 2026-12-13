@@ -87,6 +87,7 @@ export function DocumentManagementPage() {
   const [selectedMajorId, setSelectedMajorId] = useState('');
   const [search, setSearch] = useState('');
   const [fileType, setFileType] = useState('all');
+  const [reviewStatus, setReviewStatus] = useState('all');
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingDocument, setEditingDocument] = useState<StudyDocument | null>(
     null,
@@ -110,6 +111,16 @@ export function DocumentManagementPage() {
   const filteredDocuments = useMemo(() => {
     const searchTerm = search.trim().toLocaleLowerCase('vi');
     return documents.filter((document) => {
+      const isPendingReview =
+        Boolean(document.user_id) && !document.is_published;
+      if (reviewStatus === 'pending' && !isPendingReview) return false;
+      if (reviewStatus === 'published' && !document.is_published) return false;
+      if (
+        reviewStatus === 'draft' &&
+        (document.is_published || isPendingReview)
+      ) {
+        return false;
+      }
       if (selectedFolderId && document.folder_id !== selectedFolderId) {
         return false;
       }
@@ -136,7 +147,14 @@ export function DocumentManagementPage() {
         .toLocaleLowerCase('vi');
       return searchableText.includes(searchTerm);
     });
-  }, [documents, fileType, search, selectedFolderId, selectedMajorId]);
+  }, [
+    documents,
+    fileType,
+    reviewStatus,
+    search,
+    selectedFolderId,
+    selectedMajorId,
+  ]);
 
   const refreshDocumentData = async () => {
     await Promise.all([
@@ -410,6 +428,17 @@ export function DocumentManagementPage() {
                 <option value="txt">TXT</option>
               </select>
               <select
+                value={reviewStatus}
+                onChange={(event) => setReviewStatus(event.target.value)}
+                className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-ink outline-none focus:border-brand-blue"
+                aria-label="Lọc trạng thái kiểm duyệt"
+              >
+                <option value="all">Mọi trạng thái</option>
+                <option value="pending">Chờ duyệt</option>
+                <option value="published">Đã publish</option>
+                <option value="draft">Bản nháp admin</option>
+              </select>
+              <select
                 value={selectedMajorId}
                 onChange={(event) => setSelectedMajorId(event.target.value)}
                 className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-ink outline-none focus:border-brand-blue"
@@ -486,7 +515,11 @@ export function DocumentManagementPage() {
                           : 'bg-slate-100 text-slate-600'
                       }`}
                     >
-                      {document.is_published ? 'Đã publish' : 'Bản nháp'}
+                      {document.is_published
+                        ? 'Đã publish'
+                        : document.user_id
+                          ? 'Chờ duyệt'
+                          : 'Bản nháp admin'}
                     </span>
                   </div>
 

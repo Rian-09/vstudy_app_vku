@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 enum CalendarEventType { classSession, deadline, selfStudy, free }
 
 enum CalendarEventFormat { inClass, selfStudy, online, free }
-enum CalendarEventStatus { todo, inProgress, done }
+
+enum CalendarEventStatus { todo, inProgress, done, cancelled }
 
 extension CalendarEventTypeLabel on CalendarEventType {
   String get label => switch (this) {
@@ -107,3 +108,47 @@ class CalendarEvent {
 String formatCalendarTime(TimeOfDay time) =>
     '${time.hour.toString().padLeft(2, '0')}:'
     '${time.minute.toString().padLeft(2, '0')}';
+
+List<CalendarEvent> expandCalendarEventsForRange(
+  Iterable<CalendarEvent> source,
+  DateTime rangeStart,
+  DateTime rangeEnd,
+) {
+  final start = DateTime(rangeStart.year, rangeStart.month, rangeStart.day);
+  final end = DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day);
+  final expanded = <CalendarEvent>[];
+  for (final event in source) {
+    if (!_isWeeklyRepeat(event.repeat)) {
+      if (!_calendarDateOnly(event.date).isBefore(start) &&
+          !_calendarDateOnly(event.date).isAfter(end)) {
+        expanded.add(event);
+      }
+      continue;
+    }
+    final firstOccurrence = start.add(
+      Duration(days: (event.date.weekday - start.weekday + 7) % 7),
+    );
+    var occurrence = firstOccurrence.isBefore(_calendarDateOnly(event.date))
+        ? firstOccurrence.add(
+            Duration(
+              days:
+                  ((event.date.difference(firstOccurrence).inDays + 6) ~/ 7) *
+                  7,
+            ),
+          )
+        : firstOccurrence;
+    while (!occurrence.isAfter(end)) {
+      expanded.add(event.copyWith(date: occurrence));
+      occurrence = occurrence.add(const Duration(days: 7));
+    }
+  }
+  expanded.sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  return List.unmodifiable(expanded);
+}
+
+bool _isWeeklyRepeat(String repeat) =>
+    repeat.toLowerCase().contains('tuần') ||
+    repeat.toLowerCase().contains('weekly');
+
+DateTime _calendarDateOnly(DateTime value) =>
+    DateTime(value.year, value.month, value.day);

@@ -1,27 +1,280 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../progress/data/datasources/study_activity_sync_service.dart';
+import '../../../progress/data/models/active_interval_clock.dart';
 import '../models/quiz_models.dart';
 
-class QuizService extends ChangeNotifier {
-  QuizService._();
+class _QuizActiveInterval {
+  _QuizActiveInterval(
+    this.startedAt,
+    this.endedAt,
+    this.clientEventId, {
+    required this.attemptId,
+    required this.subject,
+    this.persisted = false,
+  });
+
+  final DateTime startedAt;
+  final DateTime endedAt;
+  final String clientEventId;
+  final String attemptId;
+  final String? subject;
+  bool persisted;
+}
+
+class QuizService extends ChangeNotifier with WidgetsBindingObserver {
+  QuizService._({
+    String? Function()? currentUserIdProvider,
+    Future<SharedPreferences> Function()? preferencesProvider,
+  }) : _currentUserIdProvider =
+           currentUserIdProvider ??
+           (() => Supabase.instance.client.auth.currentUser?.id),
+       _preferencesProvider = preferencesProvider ?? SharedPreferences.getInstance;
+
+  @visibleForTesting
+  factory QuizService.forTesting({
+    required String? Function() currentUserId,
+    Future<SharedPreferences> Function()? preferencesProvider,
+  }) => QuizService._(
+    currentUserIdProvider: currentUserId,
+    preferencesProvider: preferencesProvider,
+  );
 
   static final QuizService instance = QuizService._();
+
+  final String? Function() _currentUserIdProvider;
+  final Future<SharedPreferences> Function() _preferencesProvider;
+  Future<void> _resumePersistence = Future<void>.value();
 
   Exam? _activeExam;
   List<int?> _answers = [];
   List<bool> _checkedQuestions = [];
   int _currentQuestionIndex = 0;
   DateTime? _startedAt;
+  DateTime? _resumeUpdatedAt;
+  final _activeIntervalClock = ActiveIntervalClock();
+  Timer? _activeIntervalTimer;
+  Future<void> _intervalWriteQueue = Future<void>.value();
+  String? _activeAttemptId;
+  final List<_QuizActiveInterval> _activeIntervals = [];
+  bool _isSubmitted = false;
   bool _isTimed = false;
   QuizResult? _lastResult;
   final Map<String, Map<String, Question>> _savedWrongQuestions = {};
 
   Exam? get activeExam => _activeExam;
+
+  Future<List<UserQuizRecord>> fetchOwnedQuizzes({
+    int page = 0,
+    int pageSize = 20,
+  }) async {
+    final client = Supabase.instance.client;
+    if (client.auth.currentUser == null) return const [];
+    if (page < 0 || pageSize < 1 || pageSize > 100) {
+      throw ArgumentError('Invalid quiz page bounds');
+    }
+    final rows = await client
+        .from('quizzes')
+        .select(
+          'id,title,subject_id,duration_minutes,mode,source_type,source_document_id,review_status,created_at,submitted_at,reviewed_at,rejection_note',
+        )
+        .eq('created_by', client.auth.currentUser!.id)
+        .order('created_at', ascending: false)
+        .range(page * pageSize, (page + 1) * pageSize - 1);
+    return (rows as List)
+        .map((row) => UserQuizRecord.fromJson(Map<String, dynamic>.from(row)))
+        .toList(growable: false);
+  }
+
+  /// Hydrates an owner-visible saved quiz into the existing quiz player cache.
+  /// The database remains the source of truth; the in-memory exam is only a
+  /// handoff required by the legacy player route.
+  Future<Exam> loadOwnedQuizForPractice(String quizId) async {
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Bạn cần đăng nhập để mở đề ôn.');
+    final row = await client
+        .from('quizzes')
+        .select(
+          'id,title,subject_id,duration_minutes,mode,quiz_questions(id,question_text,explanation,sort_order,quiz_options(option_text,option_index,is_correct))',
+        )
+        .eq('id', quizId)
+        .eq('created_by', userId)
+        .single();
+    final quiz = Map<String, dynamic>.from(row);
+    final rawQuestions =
+        (quiz['quiz_questions'] as List? ?? const [])
+            .map((value) => Map<String, dynamic>.from(value as Map))
+            .toList()
+          ..sort(
+            (a, b) =>
+                (a['sort_order'] as num).compareTo(b['sort_order'] as num),
+          );
+    if (rawQuestions.isEmpty) throw StateError('Đề ôn này chưa có câu hỏi.');
+    final questions = <Question>[];
+    for (var index = 0; index < rawQuestions.length; index++) {
+      final question = rawQuestions[index];
+      final options =
+          (question['quiz_options'] as List? ?? const [])
+              .map((value) => Map<String, dynamic>.from(value as Map))
+              .toList()
+            ..sort(
+              (a, b) => (a['option_index'] as num).compareTo(
+                b['option_index'] as num,
+              ),
+            );
+      if (options.length != 4 ||
+          options.where((option) => option['is_correct'] == true).length != 1) {
+        throw StateError(
+          'Câu ${index + 1} không có đủ bốn lựa chọn và một đáp án đúng.',
+        );
+      }
+      questions.add(
+        Question(
+          id: question['id'] as String,
+          examId: quizId,
+          topic: 'Câu hỏi ${index + 1}',
+          chapterTitle: 'Đề của tôi',
+          text: question['question_text'] as String,
+          options: options
+              .map((option) => option['option_text'] as String)
+              .toList(growable: false),
+          correctIndex: options.indexWhere(
+            (option) => option['is_correct'] == true,
+          ),
+          explanation: question['explanation'] as String? ?? '',
+        ),
+      );
+    }
+    final exam = Exam(
+      id: quizId,
+      subjectId: quiz['subject_id'] as String,
+      title: quiz['title'] as String,
+      chapterTitle: 'Đề ôn do bạn tạo',
+      questionCount: questions.length,
+      durationMinutes: (quiz['duration_minutes'] as num).toInt(),
+      difficulty: 50,
+      mode: quiz['mode'] == 'exam' ? QuizMode.exam : QuizMode.practice,
+      questions: questions,
+    );
+    exams.removeWhere((item) => item.id == quizId);
+    exams.add(exam);
+    return exam;
+  }
+
+  Future<List<UserQuizAttemptRecord>> fetchOwnedAttempts({
+    int page = 0,
+    int pageSize = 20,
+  }) async {
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) return const [];
+    if (page < 0 || pageSize < 1 || pageSize > 100) {
+      throw ArgumentError('Invalid attempt page bounds');
+    }
+    final rows = await client
+        .from('quiz_attempts')
+        .select('id,quiz_id,score,correct_count,completed_at,quizzes(title)')
+        .eq('owner_id', userId)
+        .not('completed_at', 'is', null)
+        .order('completed_at', ascending: false)
+        .range(page * pageSize, (page + 1) * pageSize - 1);
+    return (rows as List)
+        .map(
+          (row) =>
+              UserQuizAttemptRecord.fromJson(Map<String, dynamic>.from(row)),
+        )
+        .toList(growable: false);
+  }
+
+  Future<QuizResult> fetchOwnedAttemptResult(String attemptId) async {
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Bạn cần đăng nhập để xem kết quả.');
+    final row = await client
+        .from('quiz_attempts')
+        .select('quiz_id,score,correct_count,wrong_count,skipped_count,duration_seconds,completed_at')
+        .eq('id', attemptId)
+        .eq('owner_id', userId)
+        .single();
+    final data = Map<String, dynamic>.from(row);
+    final completedAt = DateTime.tryParse(data['completed_at'] as String? ?? '');
+    if (completedAt == null) throw StateError('Lượt làm này chưa có kết quả hoàn tất.');
+    final seconds = (data['duration_seconds'] as num?)?.toInt() ?? 0;
+    return QuizResult(
+      examId: data['quiz_id'] as String,
+      correctCount: (data['correct_count'] as num?)?.toInt() ?? 0,
+      wrongCount: (data['wrong_count'] as num?)?.toInt() ?? 0,
+      skippedCount: (data['skipped_count'] as num?)?.toInt() ?? 0,
+      durationMinutes: seconds ~/ 60,
+      durationSeconds: seconds,
+      score: (data['score'] as num?)?.toDouble() ?? 0,
+      completedAt: completedAt,
+    );
+  }
+
+  Future<String> saveUserQuiz({
+    String? quizId,
+    required String subjectId,
+    required String title,
+    required int durationMinutes,
+    required QuizMode mode,
+    required String sourceType,
+    String? sourceDocumentId,
+    required List<Map<String, Object?>> questions,
+  }) async {
+    if (title.trim().isEmpty ||
+        durationMinutes <= 0 ||
+        questions.isEmpty ||
+        questions.length > 100) {
+      throw ArgumentError('Invalid quiz draft');
+    }
+    final id = await Supabase.instance.client.rpc(
+      'user_save_quiz',
+      params: {
+        'p_quiz_id': quizId,
+        'p_subject_id': subjectId,
+        'p_title': title.trim(),
+        'p_description': '',
+        'p_duration_minutes': durationMinutes,
+        'p_mode': mode == QuizMode.exam ? 'exam' : 'practice',
+        'p_source_type': sourceType,
+        'p_source_document_id': sourceDocumentId,
+        'p_questions': questions,
+      },
+    );
+    return id as String;
+  }
+
+  Future<void> submitUserQuiz(String quizId) async {
+    await Supabase.instance.client.rpc(
+      'user_submit_quiz',
+      params: {'p_quiz_id': quizId},
+    );
+  }
+
+  Future<void> withdrawUserQuiz(String quizId) async {
+    await Supabase.instance.client.rpc(
+      'user_withdraw_quiz',
+      params: {'p_quiz_id': quizId},
+    );
+  }
+
+  Future<void> deleteUserQuiz(String quizId) async {
+    await Supabase.instance.client.rpc(
+      'user_delete_quiz',
+      params: {'p_quiz_id': quizId},
+    );
+  }
+
   int get currentQuestionIndex => _currentQuestionIndex;
   DateTime? get startedAt => _startedAt;
+  DateTime? get resumeUpdatedAt => _resumeUpdatedAt;
   bool get isTimed => _isTimed;
   QuizResult? get lastResult => _lastResult;
   List<int?> get answers => List.unmodifiable(_answers);
@@ -34,6 +287,131 @@ class QuizService extends ChangeNotifier {
     final exam = _activeExam;
     if (exam == null || exam.questions.isEmpty) return null;
     return exam.questions[_currentQuestionIndex];
+  }
+
+  Future<bool> restoreSessionForCurrentUser() async {
+    final userId = _currentUserIdProvider();
+    if (userId == null || (_activeExam != null && !_isSubmitted)) return false;
+    final preferences = await _preferencesProvider();
+    final raw = preferences.getString(_resumeKey(userId));
+    if (raw == null) return false;
+    try {
+      final data = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final exam = examById(data['examId'] as String);
+      if (exam == null) return false;
+      final savedQuestions = (data['questions'] as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+      if (savedQuestions.length != exam.questions.length) return false;
+      if ((data['answers'] as List).length != exam.questions.length ||
+          (data['checked'] as List).length != exam.questions.length) {
+        return false;
+      }
+      final questions = [
+        for (var index = 0; index < exam.questions.length; index++)
+          exam.questions[index].copyWith(
+            options: (savedQuestions[index]['options'] as List).cast<String>(),
+            correctIndex: savedQuestions[index]['correctIndex'] as int,
+            optionOrder: (savedQuestions[index]['optionOrder'] as List)
+                .cast<int>(),
+          ),
+      ];
+      _activeExam = exam.copyWith(questions: questions);
+      _answers = (data['answers'] as List).cast<int?>();
+      _checkedQuestions = (data['checked'] as List).cast<bool>();
+      _currentQuestionIndex = (data['currentQuestion'] as num).toInt().clamp(
+        0,
+        questions.length - 1,
+      );
+      _startedAt = DateTime.tryParse(data['startedAt'] as String? ?? '') ??
+          DateTime.now();
+      _resumeUpdatedAt =
+          DateTime.tryParse(data['updatedAt'] as String? ?? '')?.toLocal() ??
+          _startedAt;
+      _activeAttemptId = StudyActivitySyncService.newUuid();
+      _activeIntervals.clear();
+      _isSubmitted = false;
+      _isTimed = data['isTimed'] == true;
+      _lastResult = null;
+      _startActiveInterval();
+      WidgetsBinding.instance.addObserver(this);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      await preferences.remove(_resumeKey(userId));
+      return false;
+    }
+  }
+
+  Future<void> _persistActiveResume() async {
+    final userId = _currentUserIdProvider();
+    final exam = _activeExam;
+    if (userId == null || exam == null || _isSubmitted) return;
+    final preferences = await _preferencesProvider();
+    final updatedAt = (_resumeUpdatedAt ?? DateTime.now()).toUtc();
+    _resumeUpdatedAt = updatedAt;
+    await preferences.setString(
+      _resumeKey(userId),
+      jsonEncode({
+        'examId': exam.id,
+        'answers': _answers,
+        'checked': _checkedQuestions,
+        'currentQuestion': _currentQuestionIndex,
+        'startedAt': _startedAt?.toIso8601String(),
+        'isTimed': _isTimed,
+        'updatedAt': updatedAt.toIso8601String(),
+        'questions': [
+          for (final question in exam.questions)
+            {
+              'options': question.options,
+              'correctIndex': question.correctIndex,
+              'optionOrder': question.optionOrder,
+            },
+        ],
+      }),
+    );
+  }
+
+  Future<void> _clearActiveResume() async {
+    final userId = _currentUserIdProvider();
+    if (userId == null) return;
+    final preferences = await _preferencesProvider();
+    await preferences.remove(_resumeKey(userId));
+  }
+
+  String _resumeKey(String userId) => 'vstudy.quiz_resume.$userId';
+
+  Future<void> flushResumePersistence() => _resumePersistence;
+
+  void _queueResumePersistence() {
+    _resumeUpdatedAt = DateTime.now();
+    _resumePersistence = _resumePersistence.then((_) => _persistActiveResume());
+  }
+
+  Future<void> clearInMemorySession() async {
+    _closeActiveInterval(persist: true);
+    await _intervalWriteQueue;
+    _activeExam = null;
+    _answers = [];
+    _checkedQuestions = [];
+    _currentQuestionIndex = 0;
+    _startedAt = null;
+    _resumeUpdatedAt = null;
+    _activeAttemptId = null;
+    _activeIntervals.clear();
+    _isSubmitted = false;
+    _isTimed = false;
+    _lastResult = null;
+    recentResults.clear();
+    WidgetsBinding.instance.removeObserver(this);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _closeActiveInterval(persist: false);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   static var subjects = <Subject>[
@@ -367,6 +745,9 @@ class QuizService extends ChangeNotifier {
       .toList(growable: false);
 
   void startSession(String examId, {bool timed = false}) {
+    if (_activeExam != null && !_isSubmitted) {
+      _closeActiveInterval(persist: true);
+    }
     final exam = examById(examId);
     if (exam == null) throw ArgumentError.value(examId, 'examId');
     final sessionExam = exam.shuffleOptions
@@ -381,14 +762,106 @@ class QuizService extends ChangeNotifier {
     _checkedQuestions = List<bool>.filled(sessionExam.questions.length, false);
     _currentQuestionIndex = 0;
     _startedAt = DateTime.now();
+    _activeAttemptId = StudyActivitySyncService.newUuid();
+    _activeIntervals.clear();
+    _isSubmitted = false;
+    _startActiveInterval();
+    WidgetsBinding.instance.addObserver(this);
     _isTimed = timed;
     _lastResult = null;
+    _queueResumePersistence();
     notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_activeExam == null || _isSubmitted) return;
+    if (state == AppLifecycleState.resumed) {
+      _startActiveInterval();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      _closeActiveInterval(persist: true);
+    }
+  }
+
+  void _startActiveInterval() {
+    if (_activeIntervalClock.isRunning || _activeAttemptId == null) return;
+    _activeIntervalClock.start(
+      DateTime.now(),
+      clientEventId: StudyActivitySyncService.newClientEventId(),
+    );
+    _activeIntervalTimer?.cancel();
+    _activeIntervalTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkpointActiveInterval(),
+    );
+  }
+
+  void _checkpointActiveInterval() {
+    final activeInterval = _activeIntervalClock.checkpoint(DateTime.now());
+    final attemptId = _activeAttemptId;
+    final exam = _activeExam;
+    if (activeInterval == null || attemptId == null || exam == null) return;
+    _persistInterval(
+      _QuizActiveInterval(
+        activeInterval.startedAt,
+        activeInterval.endedAt,
+        activeInterval.clientEventId,
+        attemptId: attemptId,
+        subject: exam.subjectId,
+        persisted: true,
+      ),
+    );
+  }
+
+  void _closeActiveInterval({required bool persist, DateTime? endedAt}) {
+    _activeIntervalTimer?.cancel();
+    _activeIntervalTimer = null;
+    final activeInterval = _activeIntervalClock.stop(endedAt ?? DateTime.now());
+    final attemptId = _activeAttemptId;
+    if (activeInterval == null || attemptId == null) return;
+    final interval = _QuizActiveInterval(
+      activeInterval.startedAt,
+      activeInterval.endedAt,
+      activeInterval.clientEventId,
+      attemptId: attemptId,
+      subject: _activeExam?.subjectId,
+      persisted: persist,
+    );
+    _activeIntervals.add(interval);
+    if (persist) _persistInterval(interval);
+  }
+
+  void closeActiveIntervalForNavigation() {
+    if (_activeExam == null || _isSubmitted) return;
+    _closeActiveInterval(persist: true);
+  }
+
+  void _persistInterval(_QuizActiveInterval interval) {
+    final sync = StudyActivitySyncService.instance;
+    _intervalWriteQueue = _intervalWriteQueue.then((_) async {
+      try {
+        await sync.recordStudyInterval(
+          activityType: 'quiz',
+          startedAt: interval.startedAt,
+          endedAt: interval.endedAt,
+          queueDependencyId: interval.attemptId,
+          clientEventId: interval.clientEventId,
+          startSync: false,
+          subject: interval.subject,
+        );
+      } catch (error) {
+        sync.reportLocalError(error);
+      }
+    });
+    unawaited(_intervalWriteQueue);
   }
 
   void selectAnswer(int optionIndex) {
     if (currentQuestionChecked || optionIndex < 0 || optionIndex > 3) return;
     _answers[_currentQuestionIndex] = optionIndex;
+    _queueResumePersistence();
     notifyListeners();
   }
 
@@ -396,6 +869,7 @@ class QuizService extends ChangeNotifier {
     final question = currentQuestion;
     if (question == null || selectedAnswer == null) return false;
     _checkedQuestions[_currentQuestionIndex] = true;
+    _queueResumePersistence();
     notifyListeners();
     return selectedAnswer == question.correctIndex;
   }
@@ -403,12 +877,14 @@ class QuizService extends ChangeNotifier {
   void goToQuestion(int index) {
     if (index < 0 || index >= _answers.length) return;
     _currentQuestionIndex = index;
+    _queueResumePersistence();
     notifyListeners();
   }
 
   bool nextQuestion() {
     if (_currentQuestionIndex >= _answers.length - 1) return false;
     _currentQuestionIndex++;
+    _queueResumePersistence();
     notifyListeners();
     return true;
   }
@@ -452,9 +928,13 @@ class QuizService extends ChangeNotifier {
         );
       }
     }
-    final elapsedSeconds = !_isTimed || _startedAt == null
-        ? 0
-        : DateTime.now().difference(_startedAt!).inSeconds;
+    final endedAt = completedAt ?? DateTime.now();
+    _closeActiveInterval(persist: false, endedAt: endedAt);
+    final elapsedSeconds = _activeIntervals.fold<int>(
+      0,
+      (total, interval) =>
+          total + interval.endedAt.difference(interval.startedAt).inSeconds,
+    );
     final elapsedMinutes = elapsedSeconds ~/ 60;
     final result = QuizResult(
       examId: exam.id,
@@ -465,7 +945,7 @@ class QuizService extends ChangeNotifier {
       score: exam.questions.isEmpty
           ? 0
           : correctCount / exam.questions.length * 100,
-      completedAt: completedAt ?? DateTime.now(),
+      completedAt: endedAt,
       answers: List.unmodifiable(_answers),
       checkedQuestions: List.unmodifiable(_checkedQuestions),
       durationSeconds: elapsedSeconds,
@@ -474,35 +954,41 @@ class QuizService extends ChangeNotifier {
     );
     _lastResult = result;
     recentResults.insert(0, result);
-    unawaited(_persistResult(result, exam));
+    _isSubmitted = true;
+    unawaited(_clearActiveResume());
+    unawaited(
+      _persistResult(result, exam).catchError((Object error, StackTrace stack) {
+        StudyActivitySyncService.instance.reportLocalError(error);
+      }),
+    );
     notifyListeners();
     return result;
   }
 
   Future<void> _persistResult(QuizResult result, Exam exam) async {
-    try {
-      final client = Supabase.instance.client;
-      final userId = client.auth.currentUser?.id;
-      if (userId == null || !_isUuid(exam.id)) return;
+    await _intervalWriteQueue;
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
 
-      final attempt = await client
-          .from('quiz_attempts')
-          .insert({
-            'owner_id': userId,
-            'quiz_id': exam.id,
-            'started_at': (_startedAt ?? result.completedAt)
-                .toUtc()
-                .toIso8601String(),
-            'completed_at': result.completedAt.toUtc().toIso8601String(),
-            'score': result.score,
-            'correct_count': result.correctCount,
-            'wrong_count': result.wrongCount,
-            'skipped_count': result.skippedCount,
-            'duration_seconds': result.durationSeconds,
-          })
-          .select('id')
-          .single();
-      final attemptId = attempt['id'] as String;
+    final attemptId = _activeAttemptId ?? StudyActivitySyncService.newUuid();
+    final canPersistAttempt = _isUuid(exam.id);
+    final sync = StudyActivitySyncService.instance;
+    if (canPersistAttempt) {
+      await sync.enqueueQuizAttempt(
+        attemptId: attemptId,
+        payload: {
+          'quiz_id': exam.id,
+          'started_at': (_startedAt ?? result.completedAt)
+              .toUtc()
+              .toIso8601String(),
+          'completed_at': result.completedAt.toUtc().toIso8601String(),
+          'score': result.score,
+          'correct_count': result.correctCount,
+          'wrong_count': result.wrongCount,
+          'skipped_count': result.skippedCount,
+          'duration_seconds': result.durationSeconds,
+        },
+      );
       final answers = <Map<String, dynamic>>[];
       for (var index = 0; index < exam.questions.length; index++) {
         final answer = index < result.answers.length
@@ -512,7 +998,6 @@ class QuizService extends ChangeNotifier {
             ? null
             : exam.questions[index].optionOrder[answer];
         answers.add({
-          'attempt_id': attemptId,
           'question_id': exam.questions[index].id,
           'selected_option_index': selectedOptionIndex,
           'is_correct': answer == null
@@ -521,11 +1006,29 @@ class QuizService extends ChangeNotifier {
         });
       }
       if (answers.isNotEmpty) {
-        await client.from('attempt_answers').insert(answers);
+        await sync.enqueueAttemptAnswers(
+          attemptId: attemptId,
+          answers: answers,
+        );
       }
-    } catch (_) {
-      // The local result remains available when the network is unavailable.
     }
+
+    for (final interval in _activeIntervals.where(
+      (interval) => !interval.persisted || canPersistAttempt,
+    )) {
+      await sync.recordStudyInterval(
+        activityType: 'quiz',
+        startedAt: interval.startedAt,
+        endedAt: interval.endedAt,
+        queueDependencyId: canPersistAttempt ? attemptId : null,
+        clientEventId: interval.clientEventId,
+        startSync: false,
+        quizAttemptId: canPersistAttempt ? attemptId : null,
+        subject: exam.subjectId,
+      );
+      interval.persisted = true;
+    }
+    unawaited(sync.syncPending());
   }
 
   static bool _isUuid(String value) => RegExp(
@@ -564,6 +1067,38 @@ class QuizService extends ChangeNotifier {
     );
     exams.add(generated);
     startSession(id);
+    return id;
+  }
+
+  String registerAiDraft({
+    required String title,
+    required String sourceName,
+    required List<Question> questions,
+  }) {
+    if (questions.isEmpty) throw ArgumentError.value(questions, 'questions');
+    final id = 'ai-${DateTime.now().microsecondsSinceEpoch}';
+    final prepared = List<Question>.generate(
+      questions.length,
+      (index) => questions[index].copyWith(
+        id: '$id-q${index + 1}',
+        examId: id,
+        previousAnswerIndex: null,
+        wrongCount: 0,
+      ),
+      growable: false,
+    );
+    exams.add(
+      Exam(
+        id: id,
+        subjectId: 'ai-generated',
+        title: title,
+        chapterTitle: 'Nguồn: $sourceName',
+        questionCount: prepared.length,
+        durationMinutes: 30,
+        difficulty: 50,
+        questions: prepared,
+      ),
+    );
     return id;
   }
 

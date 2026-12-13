@@ -15,8 +15,13 @@ const MAX_TEXT_CHUNKS = 6;
 const DEFAULT_MODEL = "gemini-3.8-flash";
 
 const requestSchema = z.object({
-  document_id: z.string().uuid(),
-  subject_id: z.string().uuid(),
+  document_id: z.string().uuid().optional(),
+  uploaded_file: z.object({
+    name: z.string().trim().min(1).max(255),
+    content_type: z.string().min(1),
+    base64: z.string().optional(),
+    extracted_text: z.string().trim().min(1).max(100_000).optional(),
+  }).optional(),
   question_count: z.number().int().min(1).max(50),
   duration_minutes: z.number().int().min(1).max(600),
   mode: z.enum(["practice", "exam"]),
@@ -177,23 +182,28 @@ async function callGemini(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 55_000);
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${
-        encodeURIComponent(model)
-      }:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: 16384,
-          },
-        }),
-        signal: controller.signal,
-      },
-    );
+    let response: Response;
+    for (let attempt = 0; ; attempt++) {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${
+          encodeURIComponent(model)
+        }:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              maxOutputTokens: 8192,
+            },
+          }),
+          signal: controller.signal,
+        },
+      );
+      if (response.status !== 503 || attempt >= 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 429) {
@@ -367,10 +377,10 @@ Deno.serve(async (request) => {
     .select("role, is_locked")
     .eq("id", user.id)
     .maybeSingle();
-  if (profileError || profile?.role !== "ADMIN" || profile.is_locked) {
+  if (profileError || !profile || profile.is_locked) {
     return json({
       code: "forbidden",
-      error: "Chỉ quản trị viên đang hoạt động mới được tạo quiz.",
+      error: "Tài khoản không hoạt động hoặc không có quyền tạo quiz.",
     }, 403);
   }
 
@@ -379,84 +389,97 @@ Deno.serve(async (request) => {
   if (!parsedBody.success) {
     return json({
       code: "invalid_request",
-      error: "Thông số tạo quiz không hợp lệ.",
+      error: `Thông số tạo quiz không hợp lệ: ${parsedBody.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`,
     }, 400);
   }
   const input = parsedBody.data;
+  if ((input.document_id == null) === (input.uploaded_file == null)) {
+    return json({
+      code: "invalid_source",
+      error: "Chọn đúng một tài liệu yêu thích hoặc một tệp PDF.",
+    }, 400);
+  }
 
   try {
-    const { data: subject, error: subjectError } = await supabase
-      .from("subjects")
-      .select("id, name")
-      .eq("id", input.subject_id)
-      .eq("is_active", true)
-      .maybeSingle();
-    if (subjectError || !subject) {
-      throw new HttpError(
-        "Môn học không tồn tại hoặc đã bị ẩn.",
-        400,
-        "invalid_subject",
-      );
-    }
-
-    const { data: document, error: documentError } = await supabase
-      .from("documents")
-      .select(
-        "id, title, file_path, file_type, file_size_bytes, extracted_text",
-      )
-      .eq("id", input.document_id)
-      .maybeSingle();
-    if (documentError || !document) {
-      throw new HttpError(
-        "Không tìm thấy tài liệu hoặc không có quyền truy cập.",
-        404,
-        "document_not_found",
-      );
-    }
-
-    const extension = fileExtension(document.file_type, document.file_path);
-    if (!["pdf", "docx", "pptx", "txt"].includes(extension)) {
-      throw new HttpError(
-        "Chỉ hỗ trợ tài liệu PDF, DOCX, PPTX hoặc TXT.",
-        422,
-        "unsupported_file",
-      );
-    }
-
-    const { data: file, error: downloadError } = await supabase.storage
-      .from("documents")
-      .download(document.file_path);
-    if (downloadError || !file) {
-      throw new HttpError(
-        "Không tải được tệp từ Storage.",
-        422,
-        "file_not_readable",
-      );
-    }
-    const storedSize = Number(document.file_size_bytes ?? file.size);
-    if (storedSize > MAX_FILE_BYTES || file.size > MAX_FILE_BYTES) {
-      throw new HttpError("Tệp vượt giới hạn 15 MB.", 413, "file_too_large");
-    }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const existingText = typeof document.extracted_text === "string"
-      ? document.extracted_text.trim()
-      : "";
-    let sourceText = existingText;
+    let sourceText = "";
     let inlineData: InlineData | undefined;
-
-    if (!sourceText && extension === "txt") {
-      sourceText = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    } else if (!sourceText && (extension === "docx" || extension === "pptx")) {
-      sourceText = extractOfficeText(bytes, extension);
-    } else if (!sourceText && extension === "pdf") {
-      let binary = "";
-      for (let start = 0; start < bytes.length; start += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+    if (input.uploaded_file) {
+      const { name, base64, extracted_text } = input.uploaded_file;
+      if (extracted_text) sourceText = extracted_text.slice(0, TEXT_CHUNK_CHARS * MAX_TEXT_CHUNKS);
+      else if (base64 && ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"].includes(input.uploaded_file.content_type)) {
+      let binary: string;
+      try {
+        binary = atob(base64);
+      } catch {
+        throw new HttpError("Dữ liệu tệp tải lên không hợp lệ.", 400, "invalid_upload");
       }
-      inlineData = {
-        mimeType: "application/pdf",
-        data: btoa(binary),
-      };
+      if (binary.length > MAX_FILE_BYTES) {
+        throw new HttpError("Tệp vượt giới hạn 15 MB.", 413, "file_too_large");
+      }
+      if (input.uploaded_file.content_type === "application/pdf" && !binary.startsWith("%PDF-")) {
+        throw new HttpError("Tệp tải lên không phải PDF hợp lệ.", 422, "invalid_document");
+      }
+      inlineData = { mimeType: input.uploaded_file.content_type, data: base64 };
+      } else {
+        throw new HttpError("Định dạng này chưa thể đọc để tạo đề.", 422, "unsupported_file");
+      }
+    } else {
+      const documentId = input.document_id!;
+      const { data: favorite, error: favoriteError } = await supabase
+        .from("document_progress")
+        .select("document_id")
+        .eq("owner_id", user.id)
+        .eq("document_id", documentId)
+        .eq("is_saved", true)
+        .maybeSingle();
+      if (favoriteError || !favorite) {
+        throw new HttpError(
+          "Chỉ có thể tạo quiz từ tài liệu bạn đã yêu thích.",
+          403,
+          "favorite_required",
+        );
+      }
+      const { data: document, error: documentError } = await supabase
+        .from("documents")
+        .select("id, title, file_path, file_type, file_size_bytes, extracted_text")
+        .eq("id", documentId)
+        .maybeSingle();
+      if (documentError || !document) {
+        throw new HttpError(
+          "Không tìm thấy tài liệu hoặc không có quyền truy cập.",
+          404,
+          "document_not_found",
+        );
+      }
+      const extension = fileExtension(document.file_type, document.file_path);
+      if (!["pdf", "docx", "pptx", "txt"].includes(extension)) {
+        throw new HttpError("Định dạng tài liệu không được hỗ trợ.", 422, "unsupported_file");
+      }
+      const { data: file, error: downloadError } = await supabase.storage
+        .from("documents")
+        .download(document.file_path);
+      if (downloadError || !file) {
+        throw new HttpError("Không tải được tệp từ Storage.", 422, "file_not_readable");
+      }
+      const storedSize = Number(document.file_size_bytes ?? file.size);
+      if (storedSize > MAX_FILE_BYTES || file.size > MAX_FILE_BYTES) {
+        throw new HttpError("Tệp vượt giới hạn 15 MB.", 413, "file_too_large");
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      sourceText = typeof document.extracted_text === "string"
+        ? document.extracted_text.trim()
+        : "";
+      if (!sourceText && extension === "txt") {
+        sourceText = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      } else if (!sourceText && (extension === "docx" || extension === "pptx")) {
+        sourceText = extractOfficeText(bytes, extension);
+      } else if (!sourceText && extension === "pdf") {
+        let binary = "";
+        for (let start = 0; start < bytes.length; start += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+        }
+        inlineData = { mimeType: "application/pdf", data: btoa(binary) };
+      }
     }
 
     if (!sourceText && !inlineData) {

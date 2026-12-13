@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -25,8 +26,12 @@ class StudyDocument {
     required this.category,
     required this.downloads,
     required this.updatedAt,
+    this.isAvailable = true,
+    this.syncStatus = DocumentSyncStatus.synced,
+    this.syncError,
     this.filePath,
     this.userId,
+    this.lastReadAt,
   });
 
   final String id;
@@ -43,8 +48,12 @@ class StudyDocument {
   final DocumentCategory category;
   final int downloads;
   final String updatedAt;
+  final bool isAvailable;
+  final DocumentSyncStatus syncStatus;
+  final String? syncError;
   final String? filePath;
   final String? userId;
+  final DateTime? lastReadAt;
 
   factory StudyDocument.fromSupabase(Map<String, dynamic> json) {
     final subject = json['subjects'];
@@ -76,8 +85,9 @@ class StudyDocument {
       isSaved: false,
       progress: 0,
       category: category,
-      downloads: 0,
+      downloads: (json['download_count'] as num?)?.toInt() ?? 0,
       updatedAt: updatedAt,
+      isAvailable: json['deleted_at'] == null,
       filePath: json['file_path'] as String?,
       userId: json['user_id'] as String?,
     );
@@ -96,12 +106,13 @@ class StudyDocument {
       size: row.size ?? '—',
       pages: row.pages ?? 0,
       thumbnail: row.thumbnail ?? 'assets/images/documents/exam_history.png',
-      isDownloaded: true,
+      isDownloaded: false,
       isSaved: row.isSaved,
-      progress: 0,
+      progress: row.progress,
       category: category,
       downloads: row.downloads ?? 0,
       updatedAt: row.updatedAt ?? '',
+      isAvailable: true,
       filePath: row.filePath,
     );
   }
@@ -113,6 +124,13 @@ class StudyDocument {
     int? pages,
     String? filePath,
     String? userId,
+    bool? isAvailable,
+    int? downloads,
+    String? size,
+    DateTime? lastReadAt,
+    DocumentSyncStatus? syncStatus,
+    String? syncError,
+    bool clearSyncError = false,
   }) {
     return StudyDocument(
       id: id,
@@ -120,17 +138,21 @@ class StudyDocument {
       subject: subject,
       author: author,
       type: type,
-      size: size,
+      size: size ?? this.size,
       pages: pages ?? this.pages,
       thumbnail: thumbnail,
       isDownloaded: isDownloaded ?? this.isDownloaded,
       isSaved: isSaved ?? this.isSaved,
       progress: progress ?? this.progress,
       category: category,
-      downloads: downloads,
+      downloads: downloads ?? this.downloads,
       updatedAt: updatedAt,
+      isAvailable: isAvailable ?? this.isAvailable,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncError: clearSyncError ? null : syncError ?? this.syncError,
       filePath: filePath ?? this.filePath,
       userId: userId ?? this.userId,
+      lastReadAt: lastReadAt ?? this.lastReadAt,
     );
   }
 
@@ -155,68 +177,213 @@ class StudyDocument {
 
 enum DocumentCategory { course, exam }
 
+enum DocumentSyncStatus { synced, pending, failed }
+
+typedef UserDocumentsLoader = Future<List<StudyDocument>> Function(
+  String userId,
+);
+typedef UserDocumentRowsLoader = Future<List<Map<String, dynamic>>> Function(
+  String userId,
+);
+typedef UserCachedIdsLoader = Future<Set<String>> Function(String userId);
+
 class DocumentRepository extends ChangeNotifier {
-  DocumentRepository._() : _documents = [];
+  DocumentRepository._()
+    : _documents = [],
+      _documentsLoader = null,
+      _libraryStateLoader = null,
+      _progressLoader = null,
+      _cachedDocumentIdsLoader = null,
+      _mutationEnqueuer = null;
 
   @visibleForTesting
   DocumentRepository.forTesting({
     List<StudyDocument> initialDocuments = const [],
-  }) : _documents = List.of(initialDocuments);
+    UserDocumentsLoader? documentsLoader,
+    UserDocumentRowsLoader? libraryStateLoader,
+    UserDocumentRowsLoader? progressLoader,
+    UserCachedIdsLoader? cachedDocumentIdsLoader,
+    Future<void> Function(StudyDocument document)? mutationEnqueuer,
+  }) : _documents = List.of(initialDocuments),
+       // ignore: prefer_initializing_formals -- public test API uses descriptive parameter names
+       _documentsLoader = documentsLoader,
+       // ignore: prefer_initializing_formals -- public test API uses descriptive parameter names
+       _libraryStateLoader = libraryStateLoader,
+       // ignore: prefer_initializing_formals -- public test API uses descriptive parameter names
+       _progressLoader = progressLoader,
+       // ignore: prefer_initializing_formals -- public test API uses descriptive parameter names
+       _cachedDocumentIdsLoader = cachedDocumentIdsLoader,
+       // ignore: prefer_initializing_formals -- public test API uses descriptive parameter names
+       _mutationEnqueuer = mutationEnqueuer;
 
   static final DocumentRepository instance = DocumentRepository._();
 
   final List<StudyDocument> _documents;
+  final UserDocumentsLoader? _documentsLoader;
+  final UserDocumentRowsLoader? _libraryStateLoader;
+  final UserDocumentRowsLoader? _progressLoader;
+  final UserCachedIdsLoader? _cachedDocumentIdsLoader;
+  final Future<void> Function(StudyDocument document)? _mutationEnqueuer;
   final List<StudyDocument> _continueReadingDocuments = [];
+  final List<StudyDocument> _recentlyReadDocuments = [];
   bool isLoading = false;
   String? loadError;
 
   Future<void> hydrateFromSupabase() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) {
+      _documents.clear();
+      _continueReadingDocuments.clear();
+      _recentlyReadDocuments.clear();
+      notifyListeners();
+      return;
+    }
+    await hydrateForUser(userId);
+  }
+
+  @visibleForTesting
+  Future<void> hydrateForUser(String userId) async {
     isLoading = true;
     loadError = null;
     notifyListeners();
     try {
-      final client = Supabase.instance.client;
-      final userId = client.auth.currentUser?.id;
-      if (userId == null) {
-        _documents.clear();
-        _continueReadingDocuments.clear();
-        return;
+      final needsSupabaseClient =
+          _documentsLoader == null ||
+          _progressLoader == null ||
+          _libraryStateLoader == null;
+      final client = needsSupabaseClient ? Supabase.instance.client : null;
+      final remote = _documentsLoader == null
+          ? await DocumentRemoteDataSource(client!).fetchDocuments()
+          : await _documentsLoader(userId);
+      final secondaryLoadErrors = <String>[];
+      var progressRows = <Map<String, dynamic>>[];
+      try {
+        progressRows = _progressLoader == null
+            ? await ProgressRepository(client!).getReadingProgress()
+            : await _progressLoader(userId);
+      } catch (error) {
+        secondaryLoadErrors.add('reading_progress: $error');
       }
-      final remote = await DocumentRemoteDataSource(client).fetchDocuments();
-      final progressRepository = ProgressRepository(client);
-      final progressRows = await progressRepository.getReadingProgress();
-      final libraryRows = await client
-          .from('document_progress')
-          .select('document_id, is_saved, is_downloaded')
-          .eq('owner_id', userId);
+      var libraryRows = <Map<String, dynamic>>[];
+      try {
+        libraryRows = _libraryStateLoader == null
+            ? (await client!
+                      .from('document_progress')
+                      .select(
+                        'document_id, is_saved, is_downloaded, document_title_snapshot, document_subject_snapshot, document_category_snapshot, updated_at',
+                      )
+                      .eq('owner_id', userId))
+                  .map((row) => Map<String, dynamic>.from(row as Map))
+                  .toList(growable: false)
+            : await _libraryStateLoader(userId);
+      } catch (error) {
+        secondaryLoadErrors.add('document_progress: $error');
+      }
       final libraryByDocument = {
-        for (final row in libraryRows)
-          (row as Map)['document_id'] as String: Map<String, dynamic>.from(row),
+        for (final row in libraryRows) row['document_id'] as String: row,
       };
       final progressByDocument = {
         for (final row in progressRows) row['document_id'] as String: row,
       };
-      Set<String> cachedIds = {};
+      final pendingDocumentIds = <String>{};
+      final pendingDownloadedIds = <String>{};
       try {
-        cachedIds = await DocumentsDatabase.instance.cachedDocumentIds();
+        final cacheIdsLoader = _cachedDocumentIdsLoader;
+        final cachedIds = cacheIdsLoader == null
+            ? await DocumentsDatabase.instance.cachedDocumentIds(userId)
+            : await cacheIdsLoader(userId);
+        final operations = await DocumentsDatabase.instance
+            .getPendingSyncOperations(userId);
+        for (final operation in operations) {
+          if (operation.entityType != 'document_progress' &&
+              operation.entityType != 'reading_progress') {
+            continue;
+          }
+          pendingDocumentIds.add(operation.entityId);
+          if (operation.entityType == 'document_progress') {
+            final payload = Map<String, dynamic>.from(
+              jsonDecode(operation.payload) as Map,
+            );
+            if (payload['is_downloaded'] == true) {
+              pendingDownloadedIds.add(operation.entityId);
+            }
+          }
+        }
+        pendingDownloadedIds.retainAll(cachedIds);
       } catch (_) {
-        // Remote lists must still work where the local Drift store is unavailable.
+        // Remote state still works if the local outbox is unavailable.
+      }
+
+      final uniqueDocuments = <String, StudyDocument>{};
+      for (final document in remote) {
+        final existing = uniqueDocuments[document.id];
+        if (existing == null ||
+            (existing.filePath == null && document.filePath != null)) {
+          uniqueDocuments[document.id] = document;
+        }
       }
       _documents
         ..clear()
         ..addAll(
-          remote.map((document) {
+          uniqueDocuments.values.map((document) {
             final progress = progressByDocument[document.id];
             final library = libraryByDocument[document.id];
-            final cached = cachedIds.contains(document.id);
             final percent = (progress?['percent'] as num?)?.toDouble();
             return document.copyWith(
-              isDownloaded: cached || library?['is_downloaded'] == true,
+              isDownloaded:
+                  library?['is_downloaded'] == true ||
+                  pendingDownloadedIds.contains(document.id),
               progress: percent == null ? 0 : (percent / 100).clamp(0, 1),
+              pages:
+                  (progress?['total_pages'] as num?)?.toInt() ?? document.pages,
               isSaved: library?['is_saved'] == true,
+              syncStatus: pendingDocumentIds.contains(document.id)
+                  ? DocumentSyncStatus.pending
+                  : DocumentSyncStatus.synced,
             );
           }),
         );
+      final availableIds = uniqueDocuments.keys.toSet();
+      for (final library in libraryRows) {
+        final documentId = library['document_id'] as String;
+        if (availableIds.contains(documentId)) continue;
+        final progress = progressByDocument[documentId];
+        final categoryValue = library['document_category_snapshot'] as String?;
+        final category = categoryValue == 'course'
+            ? DocumentCategory.course
+            : DocumentCategory.exam;
+        final percent = (progress?['percent'] as num?)?.toDouble() ?? 0;
+        _documents.add(
+          StudyDocument(
+            id: documentId,
+            title:
+                library['document_title_snapshot'] as String? ??
+                'Tài liệu không còn khả dụng',
+            subject:
+                library['document_subject_snapshot'] as String? ??
+                'Chưa phân loại',
+            author: 'V-Study',
+            type: 'PDF',
+            size: '—',
+            pages: (progress?['total_pages'] as num?)?.toInt() ?? 0,
+            thumbnail: category == DocumentCategory.course
+                ? 'assets/images/documents/slide_history.png'
+                : 'assets/images/documents/exam_history.png',
+            isDownloaded:
+                library['is_downloaded'] == true ||
+                pendingDownloadedIds.contains(documentId),
+            isSaved: library['is_saved'] == true,
+            syncStatus: pendingDocumentIds.contains(documentId)
+                ? DocumentSyncStatus.pending
+                : DocumentSyncStatus.synced,
+            progress: (percent / 100).clamp(0, 1),
+            category: category,
+            downloads: 0,
+            updatedAt: library['updated_at'] as String? ?? '',
+            isAvailable: false,
+          ),
+        );
+      }
       final documentsById = {
         for (final document in _documents) document.id: document,
       };
@@ -226,17 +393,51 @@ class DocumentRepository extends ChangeNotifier {
           progressRows
               .where((row) {
                 final percent = (row['percent'] as num?)?.toDouble() ?? 0;
-                return percent > 0 && percent < 100;
+                final document = documentsById[row['document_id']];
+                return percent > 0 &&
+                    percent < 100 &&
+                    document?.isAvailable == true;
               })
               .map((row) {
                 final document = documentsById[row['document_id']];
                 if (document == null) return null;
                 final percent = (row['percent'] as num).toDouble();
-                return document.copyWith(progress: percent / 100);
+                return document.copyWith(
+                  progress: percent / 100,
+                  lastReadAt: DateTime.tryParse(
+                    row['last_opened_at'] as String? ?? '',
+                  )?.toLocal(),
+                );
               })
               .whereType<StudyDocument>()
-              .take(3),
+              .take(5),
         );
+      _recentlyReadDocuments
+        ..clear()
+        ..addAll(
+          progressRows
+              .where((row) {
+                final percent = (row['percent'] as num?)?.toDouble() ?? 0;
+                final document = documentsById[row['document_id']];
+                return percent > 0 && document?.isAvailable == true;
+              })
+              .map((row) {
+                final document = documentsById[row['document_id']];
+                if (document == null) return null;
+                final percent = (row['percent'] as num).toDouble();
+                return document.copyWith(
+                  progress: (percent / 100).clamp(0, 1),
+                  lastReadAt: DateTime.tryParse(
+                    row['last_opened_at'] as String? ?? '',
+                  )?.toLocal(),
+                );
+              })
+              .whereType<StudyDocument>()
+              .take(5),
+        );
+      loadError = secondaryLoadErrors.isEmpty
+          ? null
+          : 'Danh sách tài liệu đã tải, nhưng trạng thái tiến độ/yêu thích chưa tải được: ${secondaryLoadErrors.join('; ')}';
     } catch (error) {
       loadError = error.toString();
       rethrow;
@@ -247,7 +448,15 @@ class DocumentRepository extends ChangeNotifier {
   }
 
   Future<void> hydrateFromCache() async {
-    final cached = await DocumentsDatabase.instance.getCachedDocuments();
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) {
+      _documents.clear();
+      _continueReadingDocuments.clear();
+      _recentlyReadDocuments.clear();
+      notifyListeners();
+      return;
+    }
+    final cached = await DocumentsDatabase.instance.getCachedDocuments(userId);
     final documents = cached
         .where((row) => row.title != null)
         .map(StudyDocument.fromCache)
@@ -256,6 +465,7 @@ class DocumentRepository extends ChangeNotifier {
       ..clear()
       ..addAll(documents);
     _continueReadingDocuments.clear();
+    _recentlyReadDocuments.clear();
     notifyListeners();
   }
 
@@ -274,8 +484,8 @@ class DocumentRepository extends ChangeNotifier {
           fileType: fileType,
           bytes: bytes,
         );
-    _documents.insert(0, uploaded);
-    notifyListeners();
+    // User submissions remain private until an admin publishes them. Keep
+    // pending uploads out of the public document catalog in this session.
     return uploaded;
   }
 
@@ -291,11 +501,13 @@ class DocumentRepository extends ChangeNotifier {
 
   Future<String> getSignedUrl(String id) async {
     final document = findById(id);
-    if (document == null || document.filePath == null) {
+    if (document == null ||
+        !document.isAvailable ||
+        document.filePath == null) {
       throw StateError('Không tìm thấy đường dẫn tài liệu.');
     }
     return DocumentRemoteDataSource(Supabase.instance.client)
-        .getSignedUrl(document.filePath!);
+        .getSignedUrl(document.id);
   }
 
   Future<void> updateReadingProgress({
@@ -324,17 +536,44 @@ class DocumentRepository extends ChangeNotifier {
       }
       notifyListeners();
     }
-    await ProgressRepository(Supabase.instance.client).saveReadingProgress(
-      documentId: documentId,
-      currentPage: currentPage,
-      totalPages: totalPages,
+    final authoritative = await ProgressRepository(Supabase.instance.client)
+        .saveReadingProgress(
+          documentId: documentId,
+          currentPage: currentPage,
+          totalPages: totalPages,
+          syncQueue: _syncQueue,
+        );
+    if (authoritative != null) {
+      _applyAuthoritativeProgress(documentId, authoritative);
+    }
+  }
+
+  void _applyAuthoritativeProgress(
+    String documentId,
+    Map<String, dynamic> row,
+  ) {
+    final index = _documents.indexWhere((item) => item.id == documentId);
+    if (index < 0) return;
+    final percent = (row['percent'] as num?)?.toDouble();
+    final totalPages = (row['total_pages'] as num?)?.toInt();
+    _documents[index] = _documents[index].copyWith(
+      progress: percent == null ? _documents[index].progress : percent / 100,
+      pages: totalPages,
     );
+    notifyListeners();
+  }
+
+  Future<int?> getSavedReadingPage(String documentId) {
+    return ProgressRepository(Supabase.instance.client)
+        .getSavedReadingPage(documentId, syncQueue: _syncQueue);
   }
 
   Future<void> recordReadingSession({
     required String documentId,
     required DateTime startedAt,
     required DateTime endedAt,
+    required String clientEventId,
+    bool startSync = true,
   }) async {
     final document = findById(documentId);
     if (document == null) return;
@@ -343,6 +582,8 @@ class DocumentRepository extends ChangeNotifier {
       subject: document.subject,
       startedAt: startedAt,
       endedAt: endedAt,
+      clientEventId: clientEventId,
+      startSync: startSync,
     );
   }
 
@@ -357,12 +598,15 @@ class DocumentRepository extends ChangeNotifier {
   List<StudyDocument> get documents => List.unmodifiable(_documents);
   List<StudyDocument> get continueReadingDocuments =>
       List.unmodifiable(_continueReadingDocuments);
+  List<StudyDocument> get recentlyReadDocuments =>
+      List.unmodifiable(_recentlyReadDocuments);
 
   List<StudyDocument> get savedOrDownloaded => List.unmodifiable(
-    _documents.where(
-      (document) =>
-          document.isSaved || document.isDownloaded || document.progress > 0,
-    ),
+    _documents.where((document) => document.isSaved || document.isDownloaded),
+  );
+
+  List<StudyDocument> get savedDocuments => List.unmodifiable(
+    _documents.where((document) => document.isSaved && document.isAvailable),
   );
 
   StudyDocument? findById(String id) {
@@ -384,10 +628,40 @@ class DocumentRepository extends ChangeNotifier {
     return document;
   }
 
-  void markDownloaded(String id) => _update(
-    id,
-    (document) => document.copyWith(isDownloaded: true, progress: 1),
-  );
+  void markDownloaded(String id) =>
+      _update(id, (document) => document.copyWith(isDownloaded: true));
+
+  Future<void> recordDownload(String id) async {
+    await Supabase.instance.client.rpc(
+      'increment_document_download_count',
+      params: {'p_document_id': id},
+    );
+    _update(
+      id,
+      (document) => document.copyWith(downloads: document.downloads + 1),
+    );
+  }
+
+  Future<void> updateDocumentPageCount(String id, int pageCount) async {
+    if (pageCount < 1) return;
+    final index = _documents.indexWhere((document) => document.id == id);
+    if (index < 0) return;
+    var authoritativeCount = pageCount;
+    try {
+      final savedCount = await Supabase.instance.client.rpc(
+        'set_published_document_page_count',
+        params: {'p_document_id': id, 'p_page_count': pageCount},
+      );
+      if (savedCount is num && savedCount > 0) {
+        authoritativeCount = savedCount.toInt();
+      }
+    } catch (_) {
+      // The local viewer can still show the parsed value before the migration
+      // has been applied to the remote database.
+    }
+    _documents[index] = _documents[index].copyWith(pages: authoritativeCount);
+    notifyListeners();
+  }
 
   void saveToLibrary(String id) =>
       _update(id, (document) => document.copyWith(isSaved: true));
@@ -406,22 +680,47 @@ class DocumentRepository extends ChangeNotifier {
   ) {
     final index = _documents.indexWhere((document) => document.id == id);
     if (index < 0) return;
-    _documents[index] = update(_documents[index]);
+    _documents[index] = update(_documents[index])
+        .copyWith(syncStatus: DocumentSyncStatus.pending, clearSyncError: true);
     notifyListeners();
     unawaited(_enqueueSync(_documents[index]));
   }
 
   Future<void> _enqueueSync(StudyDocument document) async {
     try {
-      await _syncQueue.enqueue(document);
-    } catch (_) {
-      // Local UI state remains usable if Supabase is not initialized.
+      final enqueuer = _mutationEnqueuer;
+      if (enqueuer == null) {
+        await _syncQueue.enqueue(document);
+      } else {
+        await enqueuer(document);
+      }
+    } catch (error) {
+      final index = _documents.indexWhere((item) => item.id == document.id);
+      if (index < 0) return;
+      _documents[index] = _documents[index].copyWith(
+        syncStatus: DocumentSyncStatus.failed,
+        syncError: error.toString(),
+      );
+      notifyListeners();
     }
+  }
+
+  @visibleForTesting
+  void markMutationSynced(String id) {
+    final index = _documents.indexWhere((document) => document.id == id);
+    if (index < 0) return;
+    _documents[index] = _documents[index].copyWith(
+      syncStatus: DocumentSyncStatus.synced,
+      clearSyncError: true,
+    );
+    notifyListeners();
   }
 
   DocumentSyncQueue get _syncQueue => _queue ??= DocumentSyncQueue(
     client: Supabase.instance.client,
     database: DocumentsDatabase.instance,
+    onMutationSynced: markMutationSynced,
+    onProgressSynced: _applyAuthoritativeProgress,
   );
 
   DocumentSyncQueue? _queue;
@@ -432,5 +731,15 @@ class DocumentRepository extends ChangeNotifier {
     } catch (_) {
       // Supabase may be intentionally disabled in local/test builds.
     }
+  }
+
+  Future<void> clearAccountState() async {
+    _documents.clear();
+    _continueReadingDocuments.clear();
+    _recentlyReadDocuments.clear();
+    loadError = null;
+    await _queue?.dispose();
+    _queue = null;
+    notifyListeners();
   }
 }

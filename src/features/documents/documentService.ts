@@ -9,7 +9,7 @@ import type {
 } from './types';
 
 const DOCUMENT_COLUMNS =
-  'id, subject_id, major_id, title, description, subject, category, file_path, file_type, file_size_bytes, file_size, is_published, folder_id, tags, created_at, subjects(name), majors(name), document_folders(name)';
+  'id, subject_id, major_id, user_id, created_by, title, description, subject, category, file_path, file_type, file_size_bytes, file_size, is_published, folder_id, tags, created_at, subjects(name), majors(name), document_folders(name)';
 
 export function isMajorSchemaMissing(error: unknown) {
   if (!error || typeof error !== 'object') return false;
@@ -27,6 +27,7 @@ export async function fetchDocuments(): Promise<StudyDocument[]> {
   const extended = await client
     .from('documents')
     .select(DOCUMENT_COLUMNS)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false });
   if (!extended.error) {
     return (extended.data ?? []).map((row) => {
@@ -50,8 +51,9 @@ export async function fetchDocuments(): Promise<StudyDocument[]> {
   const { data, error } = await client
     .from('documents')
     .select(
-      'id, subject_id, title, description, subject, category, file_path, file_type, file_size_bytes, file_size, is_published, folder_id, tags, created_at, subjects(name), document_folders(name)',
+      'id, subject_id, user_id, created_by, title, description, subject, category, file_path, file_type, file_size_bytes, file_size, is_published, folder_id, tags, created_at, subjects(name), document_folders(name)',
     )
+    .is('deleted_at', null)
     .order('created_at', { ascending: false });
   if (error) throw error;
   return (data ?? []).map((row) => {
@@ -75,8 +77,9 @@ export async function fetchQuizDocuments(): Promise<StudyDocument[]> {
   const { data, error } = await requireSupabase()
     .from('documents')
     .select(
-      'id, subject_id, title, description, subject, category, file_path, file_type, file_size_bytes, file_size, is_published, folder_id, tags, created_at, subjects(name), document_folders(name)',
+      'id, subject_id, user_id, created_by, title, description, subject, category, file_path, file_type, file_size_bytes, file_size, is_published, folder_id, tags, created_at, subjects(name), document_folders(name)',
     )
+    .is('deleted_at', null)
     .order('created_at', { ascending: false });
   if (error) throw error;
 
@@ -291,18 +294,18 @@ export async function moveDocument(documentId: string, folderId: string) {
 
 export async function deleteDocument(document: StudyDocument) {
   const client = requireSupabase();
+  const { error: rowError } = await client
+    .from('documents')
+    .update({ deleted_at: new Date().toISOString(), is_published: false })
+    .eq('id', document.id);
+  if (rowError) throw rowError;
+
   const { error: storageError } = await client.storage
     .from('documents')
     .remove([document.file_path]);
-  if (storageError) throw storageError;
-
-  const { error: rowError } = await client
-    .from('documents')
-    .delete()
-    .eq('id', document.id);
-  if (rowError) {
+  if (storageError) {
     throw new Error(
-      `Đã xóa tệp khỏi Storage nhưng không xóa được metadata tài liệu: ${rowError.message}`,
+      `Tài liệu đã được đánh dấu không khả dụng nhưng chưa thể xóa tệp khỏi Storage: ${storageError.message}`,
     );
   }
 }

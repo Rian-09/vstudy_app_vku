@@ -29,10 +29,15 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _lastKnownEvent = ref.read(scheduleControllerProvider).valueOrNull
+    _lastKnownEvent = ref
+        .read(scheduleControllerProvider)
+        .valueOrNull
         ?.where((event) => event.id == widget.eventId)
         .firstOrNull;
-    _checkedItems = List<bool>.filled(_lastKnownEvent?.checklist.length ?? 0, true);
+    _checkedItems = List<bool>.filled(
+      _lastKnownEvent?.checklist.length ?? 0,
+      true,
+    );
   }
 
   Future<void> _edit() async {
@@ -40,9 +45,12 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
         .pushNamed('/calendar/event-form', arguments: _event);
     if (mounted) {
       setState(() {
-        _lastKnownEvent = ref.read(scheduleControllerProvider).valueOrNull
-            ?.where((event) => event.id == widget.eventId)
-            .firstOrNull ??
+        _lastKnownEvent =
+            ref
+                .read(scheduleControllerProvider)
+                .valueOrNull
+                ?.where((event) => event.id == widget.eventId)
+                .firstOrNull ??
             _lastKnownEvent;
       });
     }
@@ -64,7 +72,9 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
     );
     if (shouldDelete != true || !mounted) return;
 
-    final success = await ref.read(scheduleControllerProvider.notifier).delete(event.id);
+    final success = await ref
+        .read(scheduleControllerProvider.notifier)
+        .delete(event.id);
     if (!success || !mounted) return;
     await showDialog<void>(
       context: context,
@@ -83,101 +93,103 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
     if (event == null) {
       final scheduleState = ref.watch(scheduleControllerProvider);
       return scheduleState.when(
-        loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (error, _) => Scaffold(body: Center(child: Text('Không thể tải lịch: $error'))),
-        data: (_) => const Scaffold(body: Center(child: Text('Không tìm thấy lịch này.'))),
+        loading: () =>
+            const Scaffold(body: Center(child: CircularProgressIndicator())),
+        error: (error, _) =>
+            Scaffold(body: Center(child: Text('Không thể tải lịch: $error'))),
+        data: (_) => const Scaffold(
+          body: Center(child: Text('Không tìm thấy lịch này.')),
+        ),
       );
     }
     return Scaffold(
-          backgroundColor: Colors.transparent,
-          body: AuthBackground(
-            child: SafeArea(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 8, 22, 80),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+      backgroundColor: Colors.transparent,
+      body: AuthBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 80),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DetailHeader(
+                  onBack: () => Navigator.of(context).maybePop(),
+                  onEdit: _edit,
+                ),
+                const SizedBox(height: 17),
+                _EventSummaryCard(event: event),
+                const SizedBox(height: 40),
+                _RepeatReminderDetail(event: event),
+                const SizedBox(height: 34),
+                Row(
                   children: [
-                    _DetailHeader(
-                      onBack: () => Navigator.of(context).maybePop(),
-                      onEdit: _edit,
+                    SvgPicture.asset(
+                      'assets/images/calendar/checklist_checked.svg',
+                      width: 25,
+                      height: 25,
                     ),
-                    const SizedBox(height: 17),
-                    _EventSummaryCard(event: event),
-                    const SizedBox(height: 40),
-                    _RepeatReminderDetail(event: event),
-                    const SizedBox(height: 34),
-                    Row(
-                      children: [
-                        SvgPicture.asset(
-                          'assets/images/calendar/checklist_checked.svg',
-                          width: 25,
-                          height: 25,
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Việc cần chuẩn bị',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 19,
+                          height: 24 / 19,
+                          fontWeight: FontWeight.w700,
+                          color: _detailNavy,
                         ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Việc cần chuẩn bị',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 19,
-                            height: 24 / 19,
-                            fontWeight: FontWeight.w700,
-                            color: _detailNavy,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (event.checklist.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 30, top: 8),
-                        child: Text(
-                          'Chưa có việc cần chuẩn bị',
-                          style: AuthTextStyles.caption,
-                        ),
-                      )
-                    else
-                      for (
-                        var index = 0;
-                        index < event.checklist.length;
-                        index++
-                      )
-                        _ChecklistItem(
-                          label: event.checklist[index],
-                          checked: _checkedItems[index],
-                          onChanged: (value) =>
-                              setState(() => _checkedItems[index] = value),
-                        ),
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: OutlinedButton(
-                        onPressed: _delete,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _detailNavy,
-                          backgroundColor: const Color(0xFFD9D9D9),
-                          side: const BorderSide(color: _detailNavy),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 13,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                          elevation: 3,
-                          textStyle: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        child: const Text('Xóa buổi học'),
                       ),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 12),
+                if (event.checklist.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 30, top: 8),
+                    child: Text(
+                      'Chưa có việc cần chuẩn bị',
+                      style: AuthTextStyles.caption,
+                    ),
+                  )
+                else
+                  for (var index = 0; index < event.checklist.length; index++)
+                    _ChecklistItem(
+                      label: event.checklist[index],
+                      checked: _checkedItems[index],
+                      onChanged: (value) =>
+                          setState(() => _checkedItems[index] = value),
+                    ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton(
+                    onPressed: _delete,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _detailNavy,
+                      backgroundColor: const Color(0xFFD9D9D9),
+                      side: const BorderSide(color: _detailNavy),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 13,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      elevation: 3,
+                      textStyle: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: const Text('Xóa buổi học'),
+                  ),
+                ),
+              ],
             ),
           ),
+        ),
+      ),
     );
   }
 }
@@ -419,24 +431,31 @@ class _ChecklistItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: () => onChanged(!checked),
-      child: SizedBox(
-        height: 32,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SvgPicture.asset(
-              checked
-                  ? 'assets/images/calendar/checklist_checked.svg'
-                  : 'assets/images/calendar/checklist_empty.svg',
-              width: 22,
-              height: 22,
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: SvgPicture.asset(
+                checked
+                    ? 'assets/images/calendar/checklist_checked.svg'
+                    : 'assets/images/calendar/checklist_empty.svg',
+                width: 22,
+                height: 22,
+              ),
             ),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 11,
-                color: _detailNavy,
+            Expanded(
+              child: Text(
+                label,
+                softWrap: true,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 11,
+                  color: _detailNavy,
+                ),
               ),
             ),
           ],

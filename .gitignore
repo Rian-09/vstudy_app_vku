@@ -47,6 +47,7 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 .vscode/mcp.json
+.vscode/supabase.json
 supabase/functions/.env
 
 node_modules/

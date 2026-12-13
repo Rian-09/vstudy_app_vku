@@ -37,6 +37,7 @@ class FilterScheduleEventsUseCase {
   }
 
   static int _priorityRank(ScheduleEvent event) {
+    if (event.status == ScheduleEventStatus.cancelled) return 4;
     if (event.status == ScheduleEventStatus.done) return 3;
     final remaining = event.endsAt.difference(DateTime.now());
     if (remaining <= const Duration(days: 2)) return 0;

@@ -56,6 +56,44 @@ class QuizRepositoryImpl implements QuizRepository {
       _dataSource.wrongQuestionsForSubject(subjectId);
 
   @override
+  Future<List<UserQuizRecord>> fetchOwnedQuizzes({int page = 0, int pageSize = 20}) =>
+      _dataSource.fetchOwnedQuizzes(page: page, pageSize: pageSize);
+
+  @override
+  Future<List<UserQuizAttemptRecord>> fetchOwnedAttempts({int page = 0, int pageSize = 20}) =>
+      _dataSource.fetchOwnedAttempts(page: page, pageSize: pageSize);
+
+  @override
+  Future<String> saveUserQuiz({
+    String? quizId,
+    required String subjectId,
+    required String title,
+    required int durationMinutes,
+    required QuizMode mode,
+    required String sourceType,
+    String? sourceDocumentId,
+    required List<Map<String, Object?>> questions,
+  }) => _dataSource.saveUserQuiz(
+    quizId: quizId,
+    subjectId: subjectId,
+    title: title,
+    durationMinutes: durationMinutes,
+    mode: mode,
+    sourceType: sourceType,
+    sourceDocumentId: sourceDocumentId,
+    questions: questions,
+  );
+
+  @override
+  Future<void> submitUserQuiz(String quizId) => _dataSource.submitUserQuiz(quizId);
+
+  @override
+  Future<void> withdrawUserQuiz(String quizId) => _dataSource.withdrawUserQuiz(quizId);
+
+  @override
+  Future<void> deleteUserQuiz(String quizId) => _dataSource.deleteUserQuiz(quizId);
+
+  @override
   void startSession(String examId, {bool timed = false}) =>
       _dataSource.startSession(examId, timed: timed);
 

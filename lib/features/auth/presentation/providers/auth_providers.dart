@@ -16,6 +16,7 @@ import 'package:flutter_application_1/features/auth/domain/usecases/update_profi
 import 'package:flutter_application_1/features/quiz/data/datasources/quiz_service.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
 import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/study_activity_sync_service.dart';
 import 'package:flutter_application_1/features/progress/data/datasources/study_session_service.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -96,9 +97,6 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
         await DocumentRepository.instance.hydrateFromSupabase();
         await DocumentRepository.instance.syncPendingChanges();
         DocumentRepository.instance.startAutoSync();
-        await StatsService.instance.hydrateFromSupabase(
-          Supabase.instance.client,
-        );
       }
     } catch (_) {
       // Drift's native executor is not available on Flutter Web unless a
@@ -109,11 +107,36 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
         DocumentRepository.instance.startAutoSync();
       }
     }
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser != null) {
+        await StatsService.instance.hydrateFromSupabase(client);
+      }
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'study statistics hydration',
+        ),
+      );
+    }
   }
 
   Future<void> _startStudyTracking(String userId) async {
     await StatsService.instance.loadGoalForUser(userId);
-    await StudySessionService.instance.startForUser(userId);
+    try {
+      await StudySessionService.instance.startForUser(userId);
+    } catch (error, stackTrace) {
+      StudyActivitySyncService.instance.reportLocalError(error);
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'study session tracking',
+        ),
+      );
+    }
   }
 
   Future<void> _hydrateQuizBank() async {
@@ -122,6 +145,7 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
         await QuizService.instance.hydrateFromSupabase(
           Supabase.instance.client,
         );
+        await QuizService.instance.restoreSessionForCurrentUser();
       }
     } catch (_) {
       // Keep the bundled question bank when remote content is unavailable.
@@ -155,11 +179,20 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
   }
 
   Future<bool> logout() async {
+    await StudySessionService.instance.stop();
     final result = await _ref.read(logoutUseCaseProvider)(const NoParams());
     if (result.isRight()) {
+      await DocumentRepository.instance.clearAccountState();
       await StudySessionService.instance.clear();
+      await StudyActivitySyncService.instance.endUserSession();
+      await QuizService.instance.clearInMemorySession();
       StatsService.instance.clearRemoteData();
       state = const AsyncData(null);
+    } else {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId != null) {
+        await StudySessionService.instance.startForUser(userId);
+      }
     }
     return result.isRight();
   }

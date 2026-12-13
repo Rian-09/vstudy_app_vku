@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_application_1/features/progress/domain/usecases/stats_usecases.dart';
+import 'package:flutter_application_1/features/progress/data/models/stats_models.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/progress/presentation/widgets/stats_widgets.dart';
@@ -62,7 +63,12 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                             ),
                           ),
                         ),
-                        const _ReportPill(label: 'Tăng 18%'),
+                        _ReportPill(
+                          label:
+                              StatsService.instance.weeklyFocusTotalMinutes == 0
+                              ? 'Chưa có dữ liệu'
+                              : 'Đã ghi nhận',
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -116,10 +122,10 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
                 leading: const _ReportIcon(icon: Icons.bolt_outlined),
               ),
               const SizedBox(height: 10),
-              const InsightCard(
-                title: 'Giữ nhịp học ổn định',
-                detail: 'Bạn đã tập trung trong cả 7 ngày của tuần.',
-                leading: _ReportIcon(icon: Icons.calendar_today_outlined),
+              InsightCard(
+                title: 'Nhịp học trong tuần',
+                detail: _activeDaysDetail(focusDays),
+                leading: const _ReportIcon(icon: Icons.calendar_today_outlined),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
@@ -153,6 +159,12 @@ class _WeeklyReportScreenState extends State<WeeklyReportScreen> {
       ),
     );
   }
+}
+
+String _activeDaysDetail(List<StudyDayStat> days) {
+  final count = days.where((day) => day.minutes > 0).length;
+  if (count == 0) return 'Chưa có phiên học nào được ghi nhận.';
+  return 'Bạn đã học trong $count/7 ngày của tuần.';
 }
 
 class _ReportPill extends StatelessWidget {

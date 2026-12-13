@@ -1,6 +1,7 @@
 import '../../domain/repositories/stats_repository.dart';
 import '../datasources/stats_service.dart';
 import '../models/stats_models.dart';
+import '../../domain/services/foreground_activity_aggregator.dart';
 
 class StatsRepositoryImpl implements StatsRepository {
   StatsRepositoryImpl(this._dataSource);
@@ -11,7 +12,41 @@ class StatsRepositoryImpl implements StatsRepository {
   int get dailyGoalMinutes => _dataSource.dailyGoalMinutes;
 
   @override
-  Future<void> setDailyGoalMinutes(int value) => _dataSource.setDailyGoalMinutes(value);
+  Future<void> setDailyGoalMinutes(int value) =>
+      _dataSource.setDailyGoalMinutes(value);
+
+  @override
+  Future<void> setDailyGoalForDate(DateTime date, int value) =>
+      _dataSource.setDailyGoalMinutes(value, date: date);
+
+  @override
+  int goalMinutesForDate(DateTime date) => _dataSource.goalMinutesForDate(date);
+
+  @override
+  bool hasGoalForDate(DateTime date) => _dataSource.hasGoalForDate(date);
+
+  @override
+  bool isGoalPending(DateTime date) => _dataSource.isGoalPending(date);
+
+  @override
+  int studyMinutesForDate(DateTime date) =>
+      _dataSource.studyMinutesForDate(date);
+
+  @override
+  ForegroundActivityResult foregroundActivityForDate(DateTime date) =>
+      _dataSource.foregroundActivityForDate(date);
+
+  @override
+  bool get hasPendingSync => _dataSource.hasPendingSync;
+
+  @override
+  String? get goalLoadError => _dataSource.goalLoadError;
+
+  @override
+  String? get remoteDataError => _dataSource.remoteDataError;
+
+  @override
+  String? get syncError => _dataSource.syncError;
 
   @override
   bool get hasDailyGoal => _dataSource.hasDailyGoal;

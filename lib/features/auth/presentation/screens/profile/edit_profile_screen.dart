@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
@@ -26,12 +28,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final TextEditingController _birthdayController;
   late DateTime _birthday;
   bool _isValidAndChanged = false;
+  String? _avatarUrl;
+  bool _uploadingAvatar = false;
 
   @override
   void initState() {
     super.initState();
     _originalUser = ref.read(currentUserProvider);
     final user = _originalUser;
+    _avatarUrl = user?.avatarUrl;
     _nameController = TextEditingController(text: user?.fullName ?? '');
     _emailController = TextEditingController(text: user?.email ?? '');
     _classController = TextEditingController(text: user?.className ?? '');
@@ -102,6 +107,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       className: _classController.text.trim(),
       major: _majorController.text.trim(),
       birthday: _birthday,
+      avatarUrl: _avatarUrl,
     );
     if (!await ref.read(authControllerProvider.notifier).updateProfile(updatedUser)) {
       if (!mounted) return;
@@ -120,6 +126,47 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       builder: (context) => const SuccessPopup(message: 'Cập nhật thành công!'),
     );
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _selectAvatar() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1200,
+    );
+    if (image == null || !mounted) return;
+    final user = _originalUser;
+    if (user == null) return;
+    setState(() => _uploadingAvatar = true);
+    try {
+      final extension = image.name.contains('.')
+          ? image.name.split('.').last.toLowerCase()
+          : 'jpg';
+      final path = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.$extension';
+      final storage = Supabase.instance.client.storage.from('profile-avatars');
+      await storage.uploadBinary(
+        path,
+        await image.readAsBytes(),
+        fileOptions: FileOptions(
+          upsert: true,
+          contentType: extension == 'png' ? 'image/png' : 'image/jpeg',
+        ),
+      );
+      final url = storage.getPublicUrl(path);
+      final updated = user.copyWith(avatarUrl: url);
+      if (!await ref.read(authControllerProvider.notifier).updateProfile(updated)) {
+        throw Exception('Không lưu được ảnh đại diện vào hồ sơ.');
+      }
+      if (mounted) setState(() => _avatarUrl = url);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể cập nhật ảnh đại diện: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
   }
 
   static String _formatDate(DateTime date) =>
@@ -158,14 +205,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ProfileHeader(
-                  user: user,
+                  user: user.copyWith(avatarUrl: _avatarUrl),
                   showIdentity: false,
                   onBack: () => Navigator.of(context).maybePop(),
-                  onEdit: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Đổi ảnh đại diện sẽ sớm khả dụng.'),
-                    ),
-                  ),
+                  onEdit: _uploadingAvatar ? () {} : _selectAvatar,
                 ),
                 const SizedBox(height: 32),
                 ProfileInputField(

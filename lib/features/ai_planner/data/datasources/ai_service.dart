@@ -1,5 +1,6 @@
 import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
 import 'package:flutter_application_1/features/quiz/data/datasources/quiz_service.dart';
+import 'package:flutter_application_1/features/schedule/domain/entities/schedule_event.dart';
 
 class AiService {
   AiService._();
@@ -30,6 +31,49 @@ class AiService {
     'Giải thích khái niệm dễ hiểu hơn',
     'Tạo câu hỏi ôn tập nhanh',
   ];
+
+  static List<AiRoadmapTask> roadmapTasksForSchedule(
+    Iterable<ScheduleEvent> confirmedEvents, {
+    DateTime? from,
+  }) {
+    final upcoming = confirmedClassesForRoadmap(confirmedEvents, from: from);
+    return [
+      for (final event in upcoming)
+        AiRoadmapTask(
+          title: event.subject.isEmpty ? event.title : event.subject,
+          subtitle:
+              '${_weekday(event.startsAt.weekday)} · '
+              '${event.startsAt.hour.toString().padLeft(2, '0')}:${event.startsAt.minute.toString().padLeft(2, '0')}'
+              '${event.location.isEmpty ? '' : ' · ${event.location}'}',
+          done: event.status == ScheduleEventStatus.done,
+        ),
+    ];
+  }
+
+  static List<ScheduleEvent> confirmedClassesForRoadmap(
+    Iterable<ScheduleEvent> confirmedEvents, {
+    DateTime? from,
+  }) {
+    final start = from ?? DateTime.now();
+    return deduplicateScheduleEvents(
+      confirmedEvents.where(
+        (event) =>
+            event.type == ScheduleEventType.classSession &&
+            event.status != ScheduleEventStatus.cancelled &&
+            event.endsAt.isAfter(start),
+      ),
+    ).toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  }
+
+  static String _weekday(int weekday) => switch (weekday) {
+    1 => 'Thứ hai',
+    2 => 'Thứ ba',
+    3 => 'Thứ tư',
+    4 => 'Thứ năm',
+    5 => 'Thứ sáu',
+    6 => 'Thứ bảy',
+    _ => 'Chủ nhật',
+  };
 
   static const recentItems = <(String, String, String)>[
     ('Hỏi đáp · Cách ôn tập SXTK', 'SXTK · 10 phút trước', '/chat'),

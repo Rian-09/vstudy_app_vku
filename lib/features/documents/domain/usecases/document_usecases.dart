@@ -10,6 +10,7 @@ class DocumentUseCases {
 
   List<StudyDocument> get documents => _repository.documents;
   List<StudyDocument> get savedOrDownloaded => _repository.savedOrDownloaded;
+  List<StudyDocument> get savedDocuments => _repository.savedDocuments;
   StudyDocument? findById(String id) => _repository.findById(id);
   Future<StudyDocument?> getById(String id) => _repository.getById(id);
   void markDownloaded(String id) => _repository.markDownloaded(id);
@@ -37,7 +38,19 @@ class DocumentUseCases {
   Future<String> getSignedUrl(String id) => _repository.getSignedUrl(id);
   Future<Uint8List?> getDocumentBytes(String id) =>
       _repository.getDocumentBytes(id);
+
+  Future<Uint8List> downloadDocumentBytes(
+    String id, {
+    required void Function(double progress) onProgress,
+  }) => _repository.downloadDocumentBytes(id, onProgress: onProgress);
+
+  Future<void> recordDownload(String id) => _repository.recordDownload(id);
+
+  Future<void> updateDocumentPageCount(String id, int pageCount) =>
+      _repository.updateDocumentPageCount(id, pageCount);
   Future<void> downloadDocument(String id) => _repository.downloadDocument(id);
+  Future<void> cacheDownloadedDocument(String id, Uint8List bytes) =>
+      _repository.cacheDownloadedDocument(id, bytes);
 
   Future<void> updateReadingProgress({
     required String documentId,
@@ -49,13 +62,20 @@ class DocumentUseCases {
     totalPages: totalPages,
   );
 
+  Future<int?> getSavedReadingPage(String documentId) =>
+      _repository.getSavedReadingPage(documentId);
+
   Future<void> recordReadingSession({
     required String documentId,
     required DateTime startedAt,
     required DateTime endedAt,
+    required String clientEventId,
+    bool startSync = true,
   }) => _repository.recordReadingSession(
     documentId: documentId,
     startedAt: startedAt,
     endedAt: endedAt,
+    clientEventId: clientEventId,
+    startSync: startSync,
   );
 }

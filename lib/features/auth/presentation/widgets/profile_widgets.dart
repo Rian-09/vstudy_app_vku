@@ -140,13 +140,9 @@ class ProfileHeader extends StatelessWidget {
 }
 
 class StatsRow extends StatelessWidget {
-  const StatsRow({super.key});
+  const StatsRow({super.key, required this.stats});
 
-  static const _stats = [
-    ('92%', 'Đúng deadline'),
-    ('14h20p', 'Giờ học tuần này'),
-    ('8.4', 'Điểm tb Quiz'),
-  ];
+  final List<(String, String)> stats;
 
   @override
   Widget build(BuildContext context) {
@@ -154,16 +150,16 @@ class StatsRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            for (var index = 0; index < _stats.length; index++) ...[
+            for (var index = 0; index < stats.length; index++) ...[
               if (index > 0)
                 Container(width: 1, height: 39, color: const Color(0x66C9A227)),
               Expanded(
                 child: Column(
                   children: [
-                    Text(_stats[index].$1, style: _ProfileStyles.statValue),
+                    Text(stats[index].$1, style: _ProfileStyles.statValue),
                     const SizedBox(height: 2),
                     Text(
-                      _stats[index].$2,
+                      stats[index].$2,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,

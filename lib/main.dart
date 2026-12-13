@@ -1,7 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    as flutter_localizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/presentation/app_route_observer.dart';
 import 'core/presentation/main_shell.dart';
 import 'core/presentation/screens/splash/splash_screen.dart';
 import 'features/ai_planner/data/models/ai_models.dart';
@@ -12,6 +15,13 @@ import 'features/auth/presentation/screens/profile/edit_profile_screen.dart';
 import 'features/auth/presentation/screens/profile/profile_screen.dart';
 import 'features/auth/presentation/screens/register_screen.dart';
 import 'features/documents/presentation/screens/document_viewer_screen.dart';
+import 'features/progress/presentation/screens/activity_duration_detail_screen.dart';
+import 'features/quiz/data/models/quiz_models.dart';
+import 'features/quiz/presentation/screens/quiz_chart_screen.dart';
+import 'features/quiz/presentation/screens/quiz_play_screen.dart';
+import 'features/quiz/presentation/screens/quiz_result_screen.dart';
+import 'features/quiz/presentation/screens/quiz_review_screen.dart';
+import 'features/quiz/presentation/screens/user_quiz_library_screen.dart';
 import 'features/schedule/data/datasources/reminder_service.dart';
 import 'features/schedule/data/models/calendar_event.dart';
 import 'features/schedule/presentation/screens/event_detail_screen.dart';
@@ -37,6 +47,10 @@ class MyApp extends StatelessWidget {
     return ProviderScope(
       child: MaterialApp(
         title: 'Flutter Demo',
+        localizationsDelegates:
+            flutter_localizations.GlobalMaterialLocalizations.delegates,
+        supportedLocales: const [Locale('vi'), Locale('en')],
+        navigatorObservers: [appRouteObserver],
         theme: ThemeData(
           // This is the theme of your application.
           //
@@ -74,6 +88,11 @@ class MyApp extends StatelessWidget {
                 ModalRoute.of(context)!.settings.arguments as AiSummaryRequest,
           ),
           '/profile': (context) => const ProfileScreen(),
+          '/activity-duration': (context) => ActivityDurationDetailScreen(
+            date:
+                ModalRoute.of(context)?.settings.arguments as DateTime? ??
+                DateTime.now(),
+          ),
           '/edit-profile': (context) => const EditProfileScreen(),
           '/calendar': (context) => const MainShell(initialIndex: 0),
           '/calendar/event-form': (context) => EventFormScreen(
@@ -85,16 +104,78 @@ class MyApp extends StatelessWidget {
             return EventDetailScreen(eventId: eventId);
           },
           '/documents/viewer': (context) {
-            final documentId =
-                ModalRoute.of(context)!.settings.arguments as String;
-            return DocumentViewerScreen(documentId: documentId);
+            final settings = ModalRoute.of(context)?.settings;
+            final documentId = settings?.arguments;
+            if (documentId is String && documentId.isNotEmpty) {
+              return DocumentViewerScreen(documentId: documentId);
+            }
+            return const _InvalidDocumentRouteScreen();
           },
           '/documents/library': (context) =>
               const MainShell(initialIndex: 4, showLibrary: true),
+          '/quiz/my-quizzes': (context) =>
+              const UserQuizLibraryScreen(playRouteName: '/quiz/play'),
+          '/quiz/play': (context) {
+            final args = ModalRoute.of(context)?.settings.arguments;
+            final play = args is QuizPlayArguments
+                ? args
+                : QuizPlayArguments(examId: args as String? ?? '');
+            return QuizPlayScreen(examId: play.examId, isTimed: play.isTimed);
+          },
+          '/play': (context) {
+            final args = ModalRoute.of(context)?.settings.arguments;
+            final play = args is QuizPlayArguments
+                ? args
+                : QuizPlayArguments(examId: args as String? ?? '');
+            return QuizPlayScreen(examId: play.examId, isTimed: play.isTimed);
+          },
+          '/review': (context) => QuizReviewScreen(
+            result: ModalRoute.of(context)!.settings.arguments as QuizResult,
+          ),
+          '/chart': (context) => QuizChartScreen(
+            result: ModalRoute.of(context)!.settings.arguments as QuizResult,
+          ),
+          '/quiz/result': (context) => QuizResultScreen(
+            result: ModalRoute.of(context)!.settings.arguments as QuizResult,
+          ),
+        },
+        onGenerateRoute: (settings) {
+          final pathSegments = Uri.parse(settings.name ?? '').pathSegments;
+          if (pathSegments.length == 3 &&
+              pathSegments[0] == 'documents' &&
+              pathSegments[1] == 'viewer' &&
+              pathSegments[2].isNotEmpty) {
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => DocumentViewerScreen(documentId: pathSegments[2]),
+            );
+          }
+          return null;
         },
       ),
     );
   }
+}
+
+class _InvalidDocumentRouteScreen extends StatelessWidget {
+  const _InvalidDocumentRouteScreen();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Liên kết tài liệu không hợp lệ hoặc đã hết hạn.'),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            child: const Text('Quay lại'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class MyHomePage extends StatefulWidget {

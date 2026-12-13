@@ -111,11 +111,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             children: [
                               const Text(
                                 'Đăng nhập',
+                                textAlign: TextAlign.center,
                                 style: AuthTextStyles.title,
                               ),
                               const SizedBox(height: 2),
                               const Text(
                                 'Tiếp tục hành trình học tập của bạn.',
+                                textAlign: TextAlign.center,
                                 style: AuthTextStyles.body,
                               ),
                               const SizedBox(height: 12),

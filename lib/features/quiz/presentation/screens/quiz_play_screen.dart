@@ -5,6 +5,7 @@ import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
 import 'package:flutter_application_1/features/quiz/data/models/quiz_models.dart';
+import 'package:flutter_application_1/features/quiz/data/datasources/quiz_service.dart';
 import 'package:flutter_application_1/features/quiz/domain/usecases/quiz_usecases.dart';
 import 'package:flutter_application_1/features/quiz/presentation/providers/quiz_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,7 +48,9 @@ class _QuizPlayScreenState extends ConsumerState<QuizPlayScreen> {
     _quiz = ref.read(quizUseCasesProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _quiz.startSession(widget.examId, timed: widget.isTimed);
+      if (_quiz.activeExam?.id != widget.examId || _quiz.lastResult != null) {
+        _quiz.startSession(widget.examId, timed: widget.isTimed);
+      }
       _remainingSeconds = _exam.durationMinutes * 60;
       setState(() => _isReady = true);
       if (widget.isTimed) _startTimer();
@@ -72,6 +75,7 @@ class _QuizPlayScreenState extends ConsumerState<QuizPlayScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    QuizService.instance.closeActiveIntervalForNavigation();
     super.dispose();
   }
 
@@ -80,7 +84,7 @@ class _QuizPlayScreenState extends ConsumerState<QuizPlayScreen> {
       context: context,
       builder: (context) => ConfirmDialog(
         title: 'Thoát bài làm?',
-        message: 'Tiến độ làm bài hiện tại sẽ không được lưu.',
+        message: 'Tiến độ hiện tại đã được lưu và có thể tiếp tục sau.',
         cancelLabel: 'Tiếp tục làm',
         confirmLabel: 'Thoát',
         confirmColor: const Color(0xFFD64545),

@@ -18,6 +18,7 @@ import { getErrorMessage } from '../lib/errors';
 const navigation = [
   { to: '/', label: 'Tổng quan', icon: LayoutDashboard, end: true },
   { to: '/quizzes', label: 'Quản lý quiz', icon: BookOpenCheck },
+  { to: '/quizzes/review', label: 'Duyệt đề người dùng', icon: ShieldCheck },
   { to: '/documents', label: 'Tài liệu', icon: FileStack },
   { to: '/catalog', label: 'Ngành & môn học', icon: ListTree },
   { to: '/users', label: 'Tài khoản', icon: Users },

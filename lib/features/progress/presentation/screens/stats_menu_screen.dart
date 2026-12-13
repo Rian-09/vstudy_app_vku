@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
+
 import 'day_detail_screen.dart';
 import 'error_analysis_screen.dart';
 import 'exam_progress_screen.dart';
@@ -13,11 +14,14 @@ import 'subject_stats_screen.dart';
 import 'weekly_report_screen.dart';
 
 class StatsNavigationHost extends StatelessWidget {
-  const StatsNavigationHost({super.key});
+  const StatsNavigationHost({super.key, this.navigatorKey});
+
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   Widget build(BuildContext context) {
     return Navigator(
+      key: navigatorKey,
       initialRoute: '/',
       onGenerateRoute: (settings) {
         final page = switch (settings.name) {

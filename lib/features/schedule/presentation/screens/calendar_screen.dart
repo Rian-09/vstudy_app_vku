@@ -1,16 +1,58 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_application_1/features/schedule/data/datasources/deadline_speech_service.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
-import 'package:flutter_application_1/features/ai_planner/data/datasources/mlkit_ocr_datasource.dart';
 import 'package:flutter_application_1/features/ai_planner/domain/entities/ocr_schedule_draft.dart';
-import 'package:flutter_application_1/features/ai_planner/domain/services/ocr_schedule_parser.dart';
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
+import 'package:flutter_application_1/features/schedule/data/models/schedule_event_mapper.dart';
 import 'package:flutter_application_1/features/schedule/presentation/providers/schedule_providers.dart';
+import 'package:flutter_application_1/features/schedule/presentation/screens/timetable_import_review_screen.dart';
 import 'package:flutter_application_1/features/schedule/presentation/screens/event_form_screen.dart';
 import 'package:flutter_application_1/features/schedule/presentation/widgets/calendar_widgets.dart';
+import 'package:flutter_application_1/features/schedule/presentation/widgets/timetable_import_dialogs.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 const _calendarNavy = Color(0xFF1F2A44);
+
+CalendarEvent _voiceEventDraft(String text) {
+  final now = DateTime.now();
+  final dateMatch = RegExp(r'(?:ngày\s*)?(\d{1,2})[/-](\d{1,2})|ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})', caseSensitive: false).firstMatch(text);
+  var date = DateTime(now.year, now.month, now.day);
+  if (dateMatch != null) {
+    final day = int.parse(dateMatch.group(1) ?? dateMatch.group(3)!);
+    final month = int.parse(dateMatch.group(2) ?? dateMatch.group(4)!);
+    final candidate = DateTime(now.year, month, day);
+    if (candidate.month == month && candidate.day == day) date = candidate;
+  } else if (RegExp(r'ngày\s+mai|\bmai\b', caseSensitive: false).hasMatch(text)) {
+    date = date.add(const Duration(days: 1));
+  } else if (RegExp(r'ngày\s kia|ngày mốt', caseSensitive: false).hasMatch(text)) {
+    date = date.add(const Duration(days: 2));
+  }
+  final timeMatch = RegExp(r'(?:lúc\s*)?(\d{1,2})(?:\s*giờ|\s*h)(?:\s*(\d{1,2})\s*(?:phút)?)?', caseSensitive: false).firstMatch(text);
+  var hour = timeMatch == null ? 13 : int.parse(timeMatch.group(1)!);
+  final minute = timeMatch?.group(2) == null ? 0 : int.parse(timeMatch!.group(2)!);
+  if (hour <= 12 && RegExp(r'chiều|tối', caseSensitive: false).hasMatch(text)) hour = hour == 12 ? 12 : hour + 12;
+  final lower = text.toLowerCase();
+  final type = lower.contains('deadline') || lower.contains('hạn nộp') || lower.contains('nộp bài') ? CalendarEventType.deadline : lower.contains('tự học') || lower.contains('ôn tập') ? CalendarEventType.selfStudy : lower.contains('sự kiện') || lower.contains('cuộc hẹn') ? CalendarEventType.free : CalendarEventType.classSession;
+  final subjectMatch = RegExp(r'môn\s+(.+?)(?=\s+(?:vào|ngày|lúc|nhắc|thông báo)|$)', caseSensitive: false).firstMatch(text);
+  var title = subjectMatch?.group(1)?.trim() ?? text
+      .replaceAll(RegExp(r'^(?:thêm|tạo|đặt)\s+(?:vào\s+)?lịch\s*', caseSensitive: false), '')
+      .replaceAll(RegExp(r'\b(?:thêm|tạo|đặt|lên)\b', caseSensitive: false), '')
+      .replaceAll(RegExp(r'(?:ngày\s*)?\d{1,2}[/-]\d{1,2}|ngày\s+\d{1,2}\s+tháng\s+\d{1,2}', caseSensitive: false), '')
+      .replaceAll(RegExp(r'(?:lúc\s*)?\d{1,2}\s*(?:giờ|h)(?:\s*\d{1,2}\s*phút)?\s*(?:sáng|chiều|tối)?', caseSensitive: false), '')
+      .replaceAll(RegExp(r'(?:nhắc|thông báo).*$|\b(?:ngày mai|mai|ngày mốt|ngày kia)\b', caseSensitive: false), '')
+      .trim();
+  if (title.isEmpty) title = 'Lịch mới';
+  final reminder = lower.contains('10 phút') ? 'Trước 10 phút' : lower.contains('30 phút') ? 'Trước 30 phút' : lower.contains('1 ngày') ? 'Trước 1 ngày' : 'Trước 1 tiếng';
+  final normalizedHour = hour.clamp(0, 23);
+  final endHour = (normalizedHour + 1) % 24;
+  return CalendarEvent(id: '', title: title, subject: type == CalendarEventType.classSession ? title : '', type: type,
+    format: type == CalendarEventType.selfStudy ? CalendarEventFormat.selfStudy : type == CalendarEventType.free ? CalendarEventFormat.free : CalendarEventFormat.inClass,
+    date: date, startTime: TimeOfDay(hour: normalizedHour, minute: minute.clamp(0, 59)), endTime: TimeOfDay(hour: endHour, minute: minute.clamp(0, 59)),
+    location: '', note: text, repeat: 'Không lặp lại', reminder: reminder, checklist: const []);
+}
 
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
@@ -60,73 +102,119 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     await Navigator.of(context).pushNamed<void>('/calendar/event-form');
   }
 
+  Future<void> _openVoiceEventForm() async {
+    final speech = DeadlineSpeechService.instance;
+    String? transcript;
+    String? speechError;
+    final completer = Completer<void>();
+    final available = await speech.initialize(
+      onStatus: (_) {},
+      onError: (error) {
+        speechError = error;
+        if (!completer.isCompleted) completer.complete();
+      },
+    );
+    if (!available) {
+      _showMessage('Thiết bị chưa hỗ trợ nhận dạng giọng nói.');
+      return;
+    }
+    final locales = await speech.locales();
+    final locale = locales.where((item) => item.localeId.toLowerCase().startsWith('vi')).firstOrNull;
+    if (locale == null) {
+      _showMessage('Thiết bị chưa cài nhận dạng tiếng Việt.');
+      return;
+    }
+    await speech.listen(localeId: locale.localeId, onResult: (result) {
+      if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+        transcript = result.recognizedWords;
+        if (!completer.isCompleted) completer.complete();
+      }
+    });
+    _showMessage('Đang nghe yêu cầu lên lịch...');
+    await completer.future.timeout(const Duration(seconds: 12), onTimeout: () {});
+    await speech.stop();
+    if (!mounted) return;
+    if (transcript == null) {
+      _showMessage(speechError?.contains('timeout') == true || speechError?.contains('no_match') == true
+          ? 'Chưa nghe thấy giọng nói. Nhấn mic rồi nói ngay; nếu dùng emulator, bật Microphone input trong Extended controls > Microphone.'
+          : 'Không nhận được giọng nói${speechError == null ? '' : ': $speechError'}. Kiểm tra quyền microphone và thử lại.');
+      return;
+    }
+    final draft = _voiceEventDraft(transcript!);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => EventFormScreen(event: draft, createFromDraft: true),
+    ));
+  }
+
   Future<void> _openEvent(CalendarEvent event) async {
     await Navigator.of(context)
         .pushNamed<void>('/calendar/event-detail', arguments: event.id);
   }
 
   Future<void> _scanTimetable() async {
-    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (image == null || !mounted) return;
-    try {
-      final ocr = MlKitOcrDataSource();
-      final text = await ocr.recognizeFile(image.path);
-      await ocr.dispose();
+    if (kIsWeb) {
+      await showTimetableWebUnsupportedDialog(context);
+      return;
+    }
+    final source = await showTimetableSourceDialog(context);
+    if (source == null || !mounted) return;
+
+    final progressDialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(child: Text('Đang đọc thời khóa biểu...')),
+          ],
+        ),
+      ),
+    );
+    final session = await ref
+        .read(timetableImportControllerProvider.notifier)
+        .start(source);
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    await progressDialog;
+    if (!mounted || session?.status == TimetableImportStatus.cancelled) return;
+    if (session?.status != TimetableImportStatus.reviewing ||
+        session?.draft == null) {
+      final recovery = await showTimetableRecoveryDialog(
+        context,
+        message:
+            session?.diagnostics.join('\n') ??
+            'Vui lòng thử ảnh khác hoặc nhập thủ công.',
+      );
       if (!mounted) return;
-      final drafts = const OcrScheduleParser().parse(text);
-      if (drafts.isEmpty) {
-        _showMessage(
-          'Không nhận diện được ngày trong ảnh. Bạn có thể thêm lịch thủ công.',
-        );
-        return;
+      if (recovery == TimetableRecoveryAction.retry) {
+        await _scanTimetable();
+      } else if (recovery == TimetableRecoveryAction.manual) {
+        await _openAddForm();
       }
-      var savedCount = 0;
-      for (var index = 0; index < drafts.length; index++) {
-        if (!mounted) return;
-        final saved = await Navigator.of(context).push<bool>(
-          MaterialPageRoute(
-            builder: (_) => EventFormScreen(
-              event: _toCalendarEvent(drafts[index], index),
-              createFromDraft: true,
-            ),
-          ),
-        );
-        if (saved == true) {
-          savedCount++;
-        }
-      }
-      if (mounted && savedCount > 0) {
-        _showMessage('Đã thêm $savedCount lịch từ ảnh.');
-      }
-    } on UnsupportedError catch (error) {
-      if (mounted) {
-        _showMessage(error.message ?? 'OCR chưa hỗ trợ thiết bị này.');
-      }
-    } catch (error) {
-      if (mounted) _showMessage('Không thể đọc ảnh: $error');
+      return;
+    }
+
+    final savedEvents =
+        (ref.read(scheduleControllerProvider).valueOrNull ??
+                const <CalendarEvent>[])
+            .map((event) => event.toEntity())
+            .toList(growable: false);
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => TimetableImportReviewScreen(
+          draft: session!.draft!,
+          savedEvents: savedEvents,
+          diagnostics: session.diagnostics,
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      await ref.read(scheduleControllerProvider.notifier).load();
+      _showMessage('Đã lưu thời khóa biểu.');
     }
   }
-
-  CalendarEvent _toCalendarEvent(OcrScheduleDraft draft, int index) =>
-      CalendarEvent(
-        id: 'ocr-${DateTime.now().microsecondsSinceEpoch}-$index',
-        title: draft.title,
-        subject: draft.subject,
-        type: CalendarEventType.classSession,
-        format: CalendarEventFormat.inClass,
-        date: DateTime(
-          draft.startsAt.year,
-          draft.startsAt.month,
-          draft.startsAt.day,
-        ),
-        startTime: TimeOfDay.fromDateTime(draft.startsAt),
-        endTime: TimeOfDay.fromDateTime(draft.endsAt),
-        location: draft.location,
-        note: draft.note,
-        repeat: 'Không lặp lại',
-        reminder: 'Không nhắc',
-        checklist: const [],
-      );
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
@@ -147,19 +235,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             ),
           ),
           data: (events) {
-            final dayEvents =
-                events
-                    .where((event) => _sameDate(event.date, _selectedDate))
-                    .toList()
-                  ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
             final weekEnd = _weekStart.add(const Duration(days: 6));
-            final weekEvents = events
-                .where(
-                  (event) =>
-                      !_dateOnly(event.date).isBefore(_dateOnly(_weekStart)) &&
-                      !_dateOnly(event.date).isAfter(_dateOnly(weekEnd)),
-                )
-                .toList();
             final monthStart = DateTime(
               _selectedDate.year,
               _selectedDate.month,
@@ -170,7 +246,30 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               _selectedDate.month + 1,
               0,
             );
-            final monthEvents = events
+            final rangeStart = _mode == CalendarViewMode.month
+                ? monthStart
+                : _weekStart;
+            final rangeEnd = _mode == CalendarViewMode.month
+                ? monthEnd
+                : weekEnd;
+            final visibleEvents = expandCalendarEventsForRange(
+              events,
+              rangeStart,
+              rangeEnd,
+            );
+            final dayEvents =
+                visibleEvents
+                    .where((event) => _sameDate(event.date, _selectedDate))
+                    .toList()
+                  ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+            final weekEvents = visibleEvents
+                .where(
+                  (event) =>
+                      !_dateOnly(event.date).isBefore(_dateOnly(_weekStart)) &&
+                      !_dateOnly(event.date).isAfter(_dateOnly(weekEnd)),
+                )
+                .toList();
+            final monthEvents = visibleEvents
                 .where(
                   (event) =>
                       !_dateOnly(event.date).isBefore(monthStart) &&
@@ -182,7 +281,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (events.isEmpty)
+                  if (visibleEvents.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(32),
                       child: Text('Chưa có lịch học hoặc deadline.'),
@@ -191,6 +290,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     selectedDate: _selectedDate,
                     onAdd: _openAddForm,
                     onScan: _scanTimetable,
+                    onVoice: _openVoiceEventForm,
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -485,11 +585,13 @@ class _CalendarTop extends StatelessWidget {
     required this.selectedDate,
     required this.onAdd,
     required this.onScan,
+    this.onVoice,
   });
 
   final DateTime selectedDate;
   final VoidCallback onAdd;
   final VoidCallback onScan;
+  final VoidCallback? onVoice;
 
   @override
   Widget build(BuildContext context) {
@@ -534,6 +636,18 @@ class _CalendarTop extends StatelessWidget {
                     ),
                     Row(
                       children: [
+                        if (onVoice != null) ...[
+                          IconButton(
+                            onPressed: onVoice,
+                            tooltip: 'Tạo lịch bằng giọng nói',
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: _calendarNavy,
+                            ),
+                            icon: const Icon(Icons.mic_none, size: 20),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         IconButton(
                           onPressed: onScan,
                           tooltip: 'Quét thời khóa biểu',

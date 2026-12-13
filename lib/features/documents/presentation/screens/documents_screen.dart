@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
@@ -9,6 +8,7 @@ import 'package:flutter_application_1/features/documents/presentation/providers/
 import 'package:flutter_application_1/features/documents/presentation/widgets/document_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _documentsGold = Color(0xFFDFA841);
 const _documentsNavy = Color(0xFF1E2A4A);
@@ -28,6 +28,17 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   int _selectedSubject = 0;
   String _query = '';
   bool _isUploading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final repository = ref.read(documentRepositoryProvider);
+      if (repository.documents.isEmpty && !repository.isLoading) {
+        unawaited(repository.hydrateFromSupabase().catchError((_) {}));
+      }
+    });
+  }
 
   List<String> _subjects(List<StudyDocument> allDocuments) {
     final documents = allDocuments
@@ -56,8 +67,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   }
 
   void _openDocument(StudyDocument document) {
-    Navigator.of(context)
-        .pushNamed<void>('/documents/viewer', arguments: document.id);
+    Navigator.of(context).pushNamed<void>(
+      '/documents/viewer/${Uri.encodeComponent(document.id)}',
+      arguments: document.id,
+    );
   }
 
   void _openLibrary() {
@@ -96,7 +109,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã tải tài liệu lên kho của bạn.')),
+        const SnackBar(
+          content: Text(
+            'Đã gửi tài liệu. Tài liệu sẽ hiển thị sau khi admin duyệt.',
+          ),
+        ),
       );
     } catch (error) {
       if (!mounted) return;
@@ -149,9 +166,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                           padding: const EdgeInsets.only(top: 8),
                           child: Row(
                             children: [
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'Chưa tải được tài liệu. Kiểm tra kết nối rồi thử lại.',
+                                  allDocuments.isEmpty
+                                      ? 'Chưa tải được tài liệu từ Supabase. Kiểm tra kết nối rồi thử lại.'
+                                      : 'Danh sách đã tải nhưng chưa lấy đủ tiến độ/yêu thích. Hãy thử tải lại.',
                                   style: TextStyle(color: Colors.redAccent),
                                 ),
                               ),

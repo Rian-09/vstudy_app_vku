@@ -14,6 +14,8 @@ class DocumentRemoteDataSource {
     final rows = await _client
         .from('documents')
         .select('*, subjects(name)')
+        .isFilter('deleted_at', null)
+        .eq('is_published', true)
         .order('created_at', ascending: false);
 
     return (rows as List)
@@ -75,11 +77,22 @@ class DocumentRemoteDataSource {
         .from('documents')
         .select('*, subjects(name)')
         .eq('id', id)
+        .isFilter('deleted_at', null)
         .maybeSingle();
     return row == null ? null : Map<String, dynamic>.from(row);
   }
 
-  Future<String> getSignedUrl(String filePath) {
+  Future<String> getSignedUrl(String documentId) async {
+    final row = await _client
+        .from('documents')
+        .select('file_path, deleted_at')
+        .eq('id', documentId)
+        .isFilter('deleted_at', null)
+        .maybeSingle();
+    final filePath = row?['file_path'] as String?;
+    if (row == null || filePath == null || filePath.isEmpty) {
+      throw StateError('Tài liệu không còn khả dụng.');
+    }
     return _client.storage.from('documents').createSignedUrl(filePath, 300);
   }
 
@@ -87,7 +100,13 @@ class DocumentRemoteDataSource {
     required String id,
     required String? filePath,
   }) async {
-    await _client.from('documents').delete().eq('id', id);
+    await _client
+        .from('documents')
+        .update({
+          'deleted_at': DateTime.now().toUtc().toIso8601String(),
+          'is_published': false,
+        })
+        .eq('id', id);
     if (filePath != null && filePath.isNotEmpty) {
       await _client.storage.from('documents').remove([filePath]);
     }

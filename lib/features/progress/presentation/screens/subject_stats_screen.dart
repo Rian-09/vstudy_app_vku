@@ -1,10 +1,9 @@
-import 'package:material_ui/material_ui.dart';
-
-import 'package:flutter_application_1/features/progress/data/models/stats_models.dart';
-import 'package:flutter_application_1/features/progress/domain/usecases/stats_usecases.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
+import 'package:flutter_application_1/features/progress/data/models/stats_models.dart';
+import 'package:flutter_application_1/features/progress/domain/usecases/stats_usecases.dart';
 import 'package:flutter_application_1/features/progress/presentation/widgets/stats_widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SubjectStatsScreen extends StatefulWidget {
   const SubjectStatsScreen({super.key});
@@ -16,15 +15,38 @@ class SubjectStatsScreen extends StatefulWidget {
 class _SubjectStatsScreenState extends State<SubjectStatsScreen> {
   int _selectedIndex = 0;
 
-  SubjectStudyStats get _subject =>
-      StatsService.subjects[_selectedIndex.clamp(
-        0,
-        StatsService.subjects.length - 1,
-      )];
-
   @override
   Widget build(BuildContext context) {
-    final subject = _subject;
+    final subjects = StatsService.subjects;
+    if (subjects.isEmpty) {
+      return AuthBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              StatsPageHeader(
+                title: 'Theo môn học',
+                subtitle: 'Chưa có dữ liệu môn học',
+                onBack: () => Navigator.of(context).maybePop(),
+              ),
+              const Expanded(
+                child: Center(
+                  child: Text('Chưa có dữ liệu thống kê theo môn.'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 20),
+                child: TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pushNamed<void>('/exam-progress'),
+                  child: const Text('Xem lộ trình ôn thi'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final subject = subjects[_selectedIndex.clamp(0, subjects.length - 1)];
     return AuthBackground(
       child: SafeArea(
         child: Column(
@@ -47,13 +69,13 @@ class _SubjectStatsScreenState extends State<SubjectStatsScreen> {
                         children: [
                           for (
                             var index = 0;
-                            index < StatsService.subjects.length;
+                            index < subjects.length;
                             index++
                           ) ...[
                             if (index > 0) const SizedBox(width: 8),
                             Expanded(
                               child: _SubjectChip(
-                                subject: StatsService.subjects[index],
+                                subject: subjects[index],
                                 selected: index == _selectedIndex,
                                 onTap: () =>
                                     setState(() => _selectedIndex = index),

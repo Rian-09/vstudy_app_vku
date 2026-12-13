@@ -7,6 +7,7 @@ import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
 import 'package:flutter_application_1/features/auth/presentation/providers/auth_providers.dart';
 import 'package:flutter_application_1/features/auth/presentation/widgets/profile_widgets.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -18,6 +19,22 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _darkMode = false;
   bool _deadlineReminders = true;
+
+  @override
+  void initState() {
+    super.initState();
+    StatsService.instance.addListener(_refreshStats);
+  }
+
+  @override
+  void dispose() {
+    StatsService.instance.removeListener(_refreshStats);
+    super.dispose();
+  }
+
+  void _refreshStats() {
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +63,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         title: 'Kết quả quiz',
         subtitle: '38 bài · điểm TB 8.4',
         chevron: 'feature_chevron_muted.svg',
+      ),
+      const _FeatureData(
+        badge: 'feature_progress_badge.svg',
+        icon: 'feature_chart_icon.svg',
+        title: 'Thời gian hoạt động',
+        subtitle: 'Xem lịch sử hoạt động theo ngày',
+        chevron: 'feature_chevron_gold.svg',
       ),
       const _FeatureData(
         badge: 'feature_plan_badge.svg',
@@ -85,7 +109,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   onEdit: _openEditProfile,
                 ),
                 const SizedBox(height: 17),
-                const StatsRow(),
+                StatsRow(stats: _profileStats()),
                 const SizedBox(height: 17),
                 const Text('Môn học của tôi', style: _ProfileSection.title),
                 const SizedBox(height: 12),
@@ -211,7 +235,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (mounted) await ref.read(authControllerProvider.notifier).loadCurrentUser();
   }
 
+  List<(String, String)> _profileStats() {
+    final stats = StatsService.instance;
+    final minutes = stats.weekTotalMinutes;
+    final quiz = stats.averageQuizScore / 10;
+    return [
+      ('${stats.deadlineCompletionPercent}%', 'Đúng deadline'),
+      ('${minutes ~/ 60}h${(minutes % 60).toString().padLeft(2, '0')}p', 'Giờ học tuần này'),
+      (stats.averageQuizScore == 0 ? '—' : quiz.toStringAsFixed(1), 'Điểm tb Quiz'),
+    ];
+  }
+
   void _openFeature(String title) {
+    if (title == 'Thời gian hoạt động') {
+      Navigator.of(context).pushNamed<void>(
+        '/activity-duration',
+        arguments: DateTime.now(),
+      );
+      return;
+    }
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) => _ProfilePlaceholderPage(title: title),

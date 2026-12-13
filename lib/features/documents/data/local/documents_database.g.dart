@@ -9,6 +9,17 @@ class $CachedDocumentsTable extends CachedDocuments
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $CachedDocumentsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
+    'owner_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
@@ -178,6 +189,7 @@ class $CachedDocumentsTable extends CachedDocuments
   );
   @override
   List<GeneratedColumn> get $columns => [
+    ownerId,
     id,
     filePath,
     bytes,
@@ -207,6 +219,14 @@ class $CachedDocumentsTable extends CachedDocuments
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
+    if (data.containsKey('owner_id')) {
+      context.handle(
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerIdMeta);
+    }
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
@@ -315,11 +335,15 @@ class $CachedDocumentsTable extends CachedDocuments
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {id};
+  Set<GeneratedColumn> get $primaryKey => {ownerId, id};
   @override
   CachedDocument map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return CachedDocument(
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      )!,
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -394,6 +418,7 @@ class $CachedDocumentsTable extends CachedDocuments
 }
 
 class CachedDocument extends DataClass implements Insertable<CachedDocument> {
+  final String ownerId;
   final String id;
   final String filePath;
   final Uint8List bytes;
@@ -411,6 +436,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   final bool isSaved;
   final double progress;
   const CachedDocument({
+    required this.ownerId,
     required this.id,
     required this.filePath,
     required this.bytes,
@@ -431,6 +457,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    map['owner_id'] = Variable<String>(ownerId);
     map['id'] = Variable<String>(id);
     map['file_path'] = Variable<String>(filePath);
     map['bytes'] = Variable<Uint8List>(bytes);
@@ -472,6 +499,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
 
   CachedDocumentsCompanion toCompanion(bool nullToAbsent) {
     return CachedDocumentsCompanion(
+      ownerId: Value(ownerId),
       id: Value(id),
       filePath: Value(filePath),
       bytes: Value(bytes),
@@ -513,6 +541,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return CachedDocument(
+      ownerId: serializer.fromJson<String>(json['ownerId']),
       id: serializer.fromJson<String>(json['id']),
       filePath: serializer.fromJson<String>(json['filePath']),
       bytes: serializer.fromJson<Uint8List>(json['bytes']),
@@ -535,6 +564,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'ownerId': serializer.toJson<String>(ownerId),
       'id': serializer.toJson<String>(id),
       'filePath': serializer.toJson<String>(filePath),
       'bytes': serializer.toJson<Uint8List>(bytes),
@@ -555,6 +585,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   }
 
   CachedDocument copyWith({
+    String? ownerId,
     String? id,
     String? filePath,
     Uint8List? bytes,
@@ -572,6 +603,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
     bool? isSaved,
     double? progress,
   }) => CachedDocument(
+    ownerId: ownerId ?? this.ownerId,
     id: id ?? this.id,
     filePath: filePath ?? this.filePath,
     bytes: bytes ?? this.bytes,
@@ -591,6 +623,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   );
   CachedDocument copyWithCompanion(CachedDocumentsCompanion data) {
     return CachedDocument(
+      ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
       id: data.id.present ? data.id.value : this.id,
       filePath: data.filePath.present ? data.filePath.value : this.filePath,
       bytes: data.bytes.present ? data.bytes.value : this.bytes,
@@ -615,6 +648,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   @override
   String toString() {
     return (StringBuffer('CachedDocument(')
+          ..write('ownerId: $ownerId, ')
           ..write('id: $id, ')
           ..write('filePath: $filePath, ')
           ..write('bytes: $bytes, ')
@@ -637,6 +671,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
 
   @override
   int get hashCode => Object.hash(
+    ownerId,
     id,
     filePath,
     $driftBlobEquality.hash(bytes),
@@ -658,6 +693,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is CachedDocument &&
+          other.ownerId == this.ownerId &&
           other.id == this.id &&
           other.filePath == this.filePath &&
           $driftBlobEquality.equals(other.bytes, this.bytes) &&
@@ -677,6 +713,7 @@ class CachedDocument extends DataClass implements Insertable<CachedDocument> {
 }
 
 class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
+  final Value<String> ownerId;
   final Value<String> id;
   final Value<String> filePath;
   final Value<Uint8List> bytes;
@@ -695,6 +732,7 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
   final Value<double> progress;
   final Value<int> rowid;
   const CachedDocumentsCompanion({
+    this.ownerId = const Value.absent(),
     this.id = const Value.absent(),
     this.filePath = const Value.absent(),
     this.bytes = const Value.absent(),
@@ -714,6 +752,7 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
     this.rowid = const Value.absent(),
   });
   CachedDocumentsCompanion.insert({
+    required String ownerId,
     required String id,
     required String filePath,
     required Uint8List bytes,
@@ -731,11 +770,13 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
     this.isSaved = const Value.absent(),
     this.progress = const Value.absent(),
     this.rowid = const Value.absent(),
-  }) : id = Value(id),
+  }) : ownerId = Value(ownerId),
+       id = Value(id),
        filePath = Value(filePath),
        bytes = Value(bytes),
        downloadedAt = Value(downloadedAt);
   static Insertable<CachedDocument> custom({
+    Expression<String>? ownerId,
     Expression<String>? id,
     Expression<String>? filePath,
     Expression<Uint8List>? bytes,
@@ -755,6 +796,7 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (ownerId != null) 'owner_id': ownerId,
       if (id != null) 'id': id,
       if (filePath != null) 'file_path': filePath,
       if (bytes != null) 'bytes': bytes,
@@ -776,6 +818,7 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
   }
 
   CachedDocumentsCompanion copyWith({
+    Value<String>? ownerId,
     Value<String>? id,
     Value<String>? filePath,
     Value<Uint8List>? bytes,
@@ -795,6 +838,7 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
     Value<int>? rowid,
   }) {
     return CachedDocumentsCompanion(
+      ownerId: ownerId ?? this.ownerId,
       id: id ?? this.id,
       filePath: filePath ?? this.filePath,
       bytes: bytes ?? this.bytes,
@@ -818,6 +862,9 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (ownerId.present) {
+      map['owner_id'] = Variable<String>(ownerId.value);
+    }
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
@@ -875,6 +922,7 @@ class CachedDocumentsCompanion extends UpdateCompanion<CachedDocument> {
   @override
   String toString() {
     return (StringBuffer('CachedDocumentsCompanion(')
+          ..write('ownerId: $ownerId, ')
           ..write('id: $id, ')
           ..write('filePath: $filePath, ')
           ..write('bytes: $bytes, ')
@@ -915,6 +963,17 @@ class $DocumentSyncOperationsTable extends DocumentSyncOperations
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'PRIMARY KEY AUTOINCREMENT',
     ),
+  );
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
+    'owner_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
   );
   static const VerificationMeta _entityTypeMeta = const VerificationMeta(
     'entityType',
@@ -1007,6 +1066,7 @@ class $DocumentSyncOperationsTable extends DocumentSyncOperations
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    ownerId,
     entityType,
     entityId,
     operation,
@@ -1030,6 +1090,14 @@ class $DocumentSyncOperationsTable extends DocumentSyncOperations
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('owner_id')) {
+      context.handle(
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ownerIdMeta);
     }
     if (data.containsKey('entity_type')) {
       context.handle(
@@ -1105,6 +1173,10 @@ class $DocumentSyncOperationsTable extends DocumentSyncOperations
         DriftSqlType.int,
         data['${effectivePrefix}id'],
       )!,
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      )!,
       entityType: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}entity_type'],
@@ -1149,6 +1221,7 @@ class $DocumentSyncOperationsTable extends DocumentSyncOperations
 class DocumentSyncOperation extends DataClass
     implements Insertable<DocumentSyncOperation> {
   final int id;
+  final String ownerId;
   final String entityType;
   final String entityId;
   final String operation;
@@ -1159,6 +1232,7 @@ class DocumentSyncOperation extends DataClass
   final String status;
   const DocumentSyncOperation({
     required this.id,
+    required this.ownerId,
     required this.entityType,
     required this.entityId,
     required this.operation,
@@ -1172,6 +1246,7 @@ class DocumentSyncOperation extends DataClass
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
+    map['owner_id'] = Variable<String>(ownerId);
     map['entity_type'] = Variable<String>(entityType);
     map['entity_id'] = Variable<String>(entityId);
     map['operation'] = Variable<String>(operation);
@@ -1188,6 +1263,7 @@ class DocumentSyncOperation extends DataClass
   DocumentSyncOperationsCompanion toCompanion(bool nullToAbsent) {
     return DocumentSyncOperationsCompanion(
       id: Value(id),
+      ownerId: Value(ownerId),
       entityType: Value(entityType),
       entityId: Value(entityId),
       operation: Value(operation),
@@ -1208,6 +1284,7 @@ class DocumentSyncOperation extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return DocumentSyncOperation(
       id: serializer.fromJson<int>(json['id']),
+      ownerId: serializer.fromJson<String>(json['ownerId']),
       entityType: serializer.fromJson<String>(json['entityType']),
       entityId: serializer.fromJson<String>(json['entityId']),
       operation: serializer.fromJson<String>(json['operation']),
@@ -1223,6 +1300,7 @@ class DocumentSyncOperation extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
+      'ownerId': serializer.toJson<String>(ownerId),
       'entityType': serializer.toJson<String>(entityType),
       'entityId': serializer.toJson<String>(entityId),
       'operation': serializer.toJson<String>(operation),
@@ -1236,6 +1314,7 @@ class DocumentSyncOperation extends DataClass
 
   DocumentSyncOperation copyWith({
     int? id,
+    String? ownerId,
     String? entityType,
     String? entityId,
     String? operation,
@@ -1246,6 +1325,7 @@ class DocumentSyncOperation extends DataClass
     String? status,
   }) => DocumentSyncOperation(
     id: id ?? this.id,
+    ownerId: ownerId ?? this.ownerId,
     entityType: entityType ?? this.entityType,
     entityId: entityId ?? this.entityId,
     operation: operation ?? this.operation,
@@ -1260,6 +1340,7 @@ class DocumentSyncOperation extends DataClass
   ) {
     return DocumentSyncOperation(
       id: data.id.present ? data.id.value : this.id,
+      ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
       entityType: data.entityType.present
           ? data.entityType.value
           : this.entityType,
@@ -1279,6 +1360,7 @@ class DocumentSyncOperation extends DataClass
   String toString() {
     return (StringBuffer('DocumentSyncOperation(')
           ..write('id: $id, ')
+          ..write('ownerId: $ownerId, ')
           ..write('entityType: $entityType, ')
           ..write('entityId: $entityId, ')
           ..write('operation: $operation, ')
@@ -1294,6 +1376,7 @@ class DocumentSyncOperation extends DataClass
   @override
   int get hashCode => Object.hash(
     id,
+    ownerId,
     entityType,
     entityId,
     operation,
@@ -1308,6 +1391,7 @@ class DocumentSyncOperation extends DataClass
       identical(this, other) ||
       (other is DocumentSyncOperation &&
           other.id == this.id &&
+          other.ownerId == this.ownerId &&
           other.entityType == this.entityType &&
           other.entityId == this.entityId &&
           other.operation == this.operation &&
@@ -1321,6 +1405,7 @@ class DocumentSyncOperation extends DataClass
 class DocumentSyncOperationsCompanion
     extends UpdateCompanion<DocumentSyncOperation> {
   final Value<int> id;
+  final Value<String> ownerId;
   final Value<String> entityType;
   final Value<String> entityId;
   final Value<String> operation;
@@ -1331,6 +1416,7 @@ class DocumentSyncOperationsCompanion
   final Value<String> status;
   const DocumentSyncOperationsCompanion({
     this.id = const Value.absent(),
+    this.ownerId = const Value.absent(),
     this.entityType = const Value.absent(),
     this.entityId = const Value.absent(),
     this.operation = const Value.absent(),
@@ -1342,6 +1428,7 @@ class DocumentSyncOperationsCompanion
   });
   DocumentSyncOperationsCompanion.insert({
     this.id = const Value.absent(),
+    required String ownerId,
     required String entityType,
     required String entityId,
     required String operation,
@@ -1350,13 +1437,15 @@ class DocumentSyncOperationsCompanion
     this.nextRetryAt = const Value.absent(),
     this.attempts = const Value.absent(),
     this.status = const Value.absent(),
-  }) : entityType = Value(entityType),
+  }) : ownerId = Value(ownerId),
+       entityType = Value(entityType),
        entityId = Value(entityId),
        operation = Value(operation),
        payload = Value(payload),
        updatedAt = Value(updatedAt);
   static Insertable<DocumentSyncOperation> custom({
     Expression<int>? id,
+    Expression<String>? ownerId,
     Expression<String>? entityType,
     Expression<String>? entityId,
     Expression<String>? operation,
@@ -1368,6 +1457,7 @@ class DocumentSyncOperationsCompanion
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (ownerId != null) 'owner_id': ownerId,
       if (entityType != null) 'entity_type': entityType,
       if (entityId != null) 'entity_id': entityId,
       if (operation != null) 'operation': operation,
@@ -1381,6 +1471,7 @@ class DocumentSyncOperationsCompanion
 
   DocumentSyncOperationsCompanion copyWith({
     Value<int>? id,
+    Value<String>? ownerId,
     Value<String>? entityType,
     Value<String>? entityId,
     Value<String>? operation,
@@ -1392,6 +1483,7 @@ class DocumentSyncOperationsCompanion
   }) {
     return DocumentSyncOperationsCompanion(
       id: id ?? this.id,
+      ownerId: ownerId ?? this.ownerId,
       entityType: entityType ?? this.entityType,
       entityId: entityId ?? this.entityId,
       operation: operation ?? this.operation,
@@ -1408,6 +1500,9 @@ class DocumentSyncOperationsCompanion
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<int>(id.value);
+    }
+    if (ownerId.present) {
+      map['owner_id'] = Variable<String>(ownerId.value);
     }
     if (entityType.present) {
       map['entity_type'] = Variable<String>(entityType.value);
@@ -1440,6 +1535,7 @@ class DocumentSyncOperationsCompanion
   String toString() {
     return (StringBuffer('DocumentSyncOperationsCompanion(')
           ..write('id: $id, ')
+          ..write('ownerId: $ownerId, ')
           ..write('entityType: $entityType, ')
           ..write('entityId: $entityId, ')
           ..write('operation: $operation, ')
@@ -1461,6 +1557,10 @@ abstract class _$DocumentsDatabase extends GeneratedDatabase {
   );
   late final $DocumentSyncOperationsTable documentSyncOperations =
       $DocumentSyncOperationsTable(this);
+  late final Index documentSyncOwnerStatusUpdatedIdx = Index(
+    'document_sync_owner_status_updated_idx',
+    'CREATE INDEX document_sync_owner_status_updated_idx ON document_sync_operations (owner_id, status, updated_at)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1468,11 +1568,13 @@ abstract class _$DocumentsDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     cachedDocuments,
     documentSyncOperations,
+    documentSyncOwnerStatusUpdatedIdx,
   ];
 }
 
 typedef $$CachedDocumentsTableCreateCompanionBuilder =
     CachedDocumentsCompanion Function({
+      required String ownerId,
       required String id,
       required String filePath,
       required Uint8List bytes,
@@ -1493,6 +1595,7 @@ typedef $$CachedDocumentsTableCreateCompanionBuilder =
     });
 typedef $$CachedDocumentsTableUpdateCompanionBuilder =
     CachedDocumentsCompanion Function({
+      Value<String> ownerId,
       Value<String> id,
       Value<String> filePath,
       Value<Uint8List> bytes,
@@ -1521,6 +1624,11 @@ class $$CachedDocumentsTableFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnFilters<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
     builder: (column) => ColumnFilters(column),
@@ -1611,6 +1719,11 @@ class $$CachedDocumentsTableOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnOrderings<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get id => $composableBuilder(
     column: $table.id,
     builder: (column) => ColumnOrderings(column),
@@ -1701,6 +1814,9 @@ class $$CachedDocumentsTableAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  GeneratedColumn<String> get ownerId =>
+      $composableBuilder(column: $table.ownerId, builder: (column) => column);
+
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
@@ -1789,6 +1905,7 @@ class $$CachedDocumentsTableTableManager
               $$CachedDocumentsTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<String> ownerId = const Value.absent(),
                 Value<String> id = const Value.absent(),
                 Value<String> filePath = const Value.absent(),
                 Value<Uint8List> bytes = const Value.absent(),
@@ -1807,6 +1924,7 @@ class $$CachedDocumentsTableTableManager
                 Value<double> progress = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedDocumentsCompanion(
+                ownerId: ownerId,
                 id: id,
                 filePath: filePath,
                 bytes: bytes,
@@ -1827,6 +1945,7 @@ class $$CachedDocumentsTableTableManager
               ),
           createCompanionCallback:
               ({
+                required String ownerId,
                 required String id,
                 required String filePath,
                 required Uint8List bytes,
@@ -1845,6 +1964,7 @@ class $$CachedDocumentsTableTableManager
                 Value<double> progress = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedDocumentsCompanion.insert(
+                ownerId: ownerId,
                 id: id,
                 filePath: filePath,
                 bytes: bytes,
@@ -1904,6 +2024,7 @@ typedef $$CachedDocumentsTableProcessedTableManager =
 typedef $$DocumentSyncOperationsTableCreateCompanionBuilder =
     DocumentSyncOperationsCompanion Function({
       Value<int> id,
+      required String ownerId,
       required String entityType,
       required String entityId,
       required String operation,
@@ -1916,6 +2037,7 @@ typedef $$DocumentSyncOperationsTableCreateCompanionBuilder =
 typedef $$DocumentSyncOperationsTableUpdateCompanionBuilder =
     DocumentSyncOperationsCompanion Function({
       Value<int> id,
+      Value<String> ownerId,
       Value<String> entityType,
       Value<String> entityId,
       Value<String> operation,
@@ -1937,6 +2059,11 @@ class $$DocumentSyncOperationsTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1995,6 +2122,11 @@ class $$DocumentSyncOperationsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get entityType => $composableBuilder(
     column: $table.entityType,
     builder: (column) => ColumnOrderings(column),
@@ -2047,6 +2179,9 @@ class $$DocumentSyncOperationsTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get ownerId =>
+      $composableBuilder(column: $table.ownerId, builder: (column) => column);
 
   GeneratedColumn<String> get entityType => $composableBuilder(
     column: $table.entityType,
@@ -2124,6 +2259,7 @@ class $$DocumentSyncOperationsTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> ownerId = const Value.absent(),
                 Value<String> entityType = const Value.absent(),
                 Value<String> entityId = const Value.absent(),
                 Value<String> operation = const Value.absent(),
@@ -2134,6 +2270,7 @@ class $$DocumentSyncOperationsTableTableManager
                 Value<String> status = const Value.absent(),
               }) => DocumentSyncOperationsCompanion(
                 id: id,
+                ownerId: ownerId,
                 entityType: entityType,
                 entityId: entityId,
                 operation: operation,
@@ -2146,6 +2283,7 @@ class $$DocumentSyncOperationsTableTableManager
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                required String ownerId,
                 required String entityType,
                 required String entityId,
                 required String operation,
@@ -2156,6 +2294,7 @@ class $$DocumentSyncOperationsTableTableManager
                 Value<String> status = const Value.absent(),
               }) => DocumentSyncOperationsCompanion.insert(
                 id: id,
+                ownerId: ownerId,
                 entityType: entityType,
                 entityId: entityId,
                 operation: operation,

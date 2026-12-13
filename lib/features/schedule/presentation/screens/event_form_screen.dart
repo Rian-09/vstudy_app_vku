@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
+import 'package:flutter_application_1/features/schedule/data/datasources/deadline_speech_service.dart';
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
+import 'package:flutter_application_1/features/schedule/data/models/schedule_event_id.dart';
+import 'package:flutter_application_1/features/schedule/domain/services/deadline_voice_parser.dart';
 import 'package:flutter_application_1/features/schedule/presentation/providers/schedule_providers.dart';
 import 'package:flutter_application_1/features/schedule/presentation/widgets/calendar_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,6 +40,11 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   late String _reminder;
   bool _isDirty = false;
   bool _submitting = false;
+  bool _isListening = false;
+  bool _voiceFinalResultReceived = false;
+  bool _voiceRecognitionErrorReceived = false;
+  String? _voiceMessage;
+  String? _voiceError;
 
   bool get _isEditing => widget.event != null && !widget.createFromDraft;
 
@@ -87,11 +97,136 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         _format = CalendarEventFormat.selfStudy;
       } else if (type == CalendarEventType.free) {
         _format = CalendarEventFormat.free;
+      } else if (type == CalendarEventType.deadline) {
+        _repeat = 'Không lặp lại';
       } else if (_format == CalendarEventFormat.free) {
         _format = CalendarEventFormat.inClass;
       }
       _isDirty = true;
     });
+  }
+
+  Future<void> _toggleVoiceDeadline() async {
+    final speech = DeadlineSpeechService.instance;
+    if (_isListening || speech.isListening) {
+      await speech.stop();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+
+    setState(() {
+      _isListening = true;
+      _voiceFinalResultReceived = false;
+      _voiceRecognitionErrorReceived = false;
+      _voiceError = null;
+      _voiceMessage = 'Đang nghe... Hãy nói tên deadline và ngày cần nhắc.';
+    });
+    try {
+      final available = await speech.initialize(
+        onStatus: (status) {
+          if (!mounted) return;
+          if (status == 'listening') {
+            setState(() => _isListening = true);
+            return;
+          }
+          if (status != 'done' && status != 'notListening') return;
+          setState(() {
+            _isListening = false;
+            if (!_voiceFinalResultReceived && !_voiceRecognitionErrorReceived) {
+              _voiceMessage = 'Chưa nghe rõ. Hãy thử nói lại.';
+            }
+          });
+        },
+        onError: (message) {
+          if (!mounted) return;
+          final normalizedMessage = message.toLowerCase();
+          final noSpeechRecognized =
+              normalizedMessage.contains('error_speech_timeout') ||
+              normalizedMessage.contains('error_no_match');
+          setState(() {
+            _isListening = false;
+            _voiceRecognitionErrorReceived = true;
+            if (noSpeechRecognized) {
+              _voiceError = null;
+              _voiceMessage = 'Chưa nghe thấy tiếng nói. Hãy kiểm tra microphone, nhấn mic rồi nói ngay.';
+            } else {
+              _voiceError =
+                  'Không thể nhận dạng giọng nói. Kiểm tra quyền microphone hoặc dịch vụ nhận dạng. ($message)';
+            }
+          });
+        },
+      );
+      if (!mounted) return;
+      if (!available) {
+        setState(() {
+          _isListening = false;
+          _voiceError = 'Không có dịch vụ nhận dạng giọng nói. Hãy kiểm tra quyền microphone và dịch vụ giọng nói trên thiết bị.';
+        });
+        return;
+      }
+
+      final locales = await speech.locales();
+      final vietnameseLocale = locales
+          .where(
+            (locale) => locale.localeId
+                .toLowerCase()
+                .replaceAll('-', '_')
+                .startsWith('vi'),
+          )
+          .firstOrNull;
+      if (vietnameseLocale == null) {
+        setState(() {
+          _isListening = false;
+          _voiceError = 'Thiết bị chưa có ngôn ngữ nhận dạng tiếng Việt. Hãy cài ngôn ngữ tiếng Việt trong dịch vụ giọng nói.';
+        });
+        return;
+      }
+
+      await speech.listen(
+        localeId: vietnameseLocale.localeId,
+        onResult: (result) {
+          if (!mounted) return;
+          if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+            _voiceFinalResultReceived = true;
+            _applyVoiceTranscript(result.recognizedWords);
+          } else if (result.recognizedWords.trim().isNotEmpty) {
+            setState(() {
+              _voiceMessage = 'Đang nghe: ${result.recognizedWords}';
+            });
+          }
+        },
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isListening = false;
+        _voiceError = 'Không thể bắt đầu nhận dạng giọng nói: $error';
+      });
+    }
+  }
+
+  void _applyVoiceTranscript(String transcript) {
+    try {
+      final command = const DeadlineVoiceParser().parse(transcript);
+      _titleController.text = command.title;
+      setState(() {
+        _isListening = false;
+        _voiceError = null;
+        _voiceMessage = command.dueDate == null
+            ? 'Đã điền tên deadline. Chưa nhận ra ngày, vui lòng chọn ngày bên dưới.'
+            : 'Đã điền deadline ngày ${_formatDate(command.dueDate!)}. Hãy kiểm tra trước khi lưu.';
+        if (command.dueDate != null) {
+          _date = command.dueDate!;
+          _dateController.text = _dateLabel;
+        }
+        _isDirty = true;
+      });
+    } on FormatException catch (error) {
+      setState(() {
+        _isListening = false;
+        _voiceError = error.message;
+      });
+    }
   }
 
   Future<void> _selectDate() async {
@@ -155,7 +290,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     }
 
     final savedEvent = CalendarEvent(
-      id: widget.event?.id ?? 'event-${DateTime.now().microsecondsSinceEpoch}',
+      id: widget.event?.id ?? newScheduleEventId(),
       title: _titleController.text.trim(),
       subject: _subjectController.text.trim(),
       type: _type,
@@ -216,8 +351,15 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       '${_date.day.toString().padLeft(2, '0')}/'
       '${_date.month.toString().padLeft(2, '0')}/${_date.year}';
 
+  String _formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+
   @override
   void dispose() {
+    if (DeadlineSpeechService.instance.isListening) {
+      unawaited(DeadlineSpeechService.instance.stop());
+    }
     for (final controller in [
       _titleController,
       _subjectController,
@@ -261,12 +403,28 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                         AppTextField(
                           controller: _titleController,
                           label: '',
-                          hint: 'Nhập tên môn học hoặc deadline',
+                          hint: _type == CalendarEventType.deadline
+                              ? 'Nhập hoặc nói tên deadline'
+                              : 'Nhập tên môn học hoặc deadline',
                           fieldHeight: 43,
                           labelGap: 0,
                           fieldStyle: _CalendarFieldStyles.value,
                           onChanged: (_) => setState(() {}),
                         ),
+                        if (_voiceMessage != null || _voiceError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6, left: 3),
+                            child: Text(
+                              _voiceError ?? _voiceMessage!,
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 11,
+                                color: _voiceError == null
+                                    ? _formNavy
+                                    : Colors.red,
+                              ),
+                            ),
+                          ),
                         if (_type == CalendarEventType.classSession) ...[
                           const SizedBox(height: 12),
                           _FieldLabel('Môn học'),
@@ -590,6 +748,7 @@ class _RepeatReminderPanel extends StatelessWidget {
             options: const [
               'Không nhắc trước',
               'Trước 10 phút',
+              'Trước 30 phút',
               'Trước 1 tiếng',
               'Trước 1 ngày',
             ],

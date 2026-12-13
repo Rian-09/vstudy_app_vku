@@ -44,7 +44,16 @@ class ScheduleDatabase extends _$ScheduleDatabase {
   static final instance = ScheduleDatabase();
 
   ScheduleDatabase([QueryExecutor? executor])
-    : super(executor ?? driftDatabase(name: 'vstudy_schedule'));
+    : super(
+        executor ??
+            driftDatabase(
+              name: 'vstudy_schedule',
+              web: DriftWebOptions(
+                sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+                driftWorker: Uri.parse('drift_worker.js'),
+              ),
+            ),
+      );
 
   @override
   int get schemaVersion => 1;

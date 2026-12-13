@@ -14,7 +14,7 @@ class FlashcardStatsScreen extends StatefulWidget {
 }
 
 class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
-  DateTime? _selectedDate = DateTime(2026, 10, 17);
+  DateTime? _selectedDate = DateTime.now();
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +45,7 @@ class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            '${StatsService.flashcardsReviewedToday}',
+                            '—',
                             style: const TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 28,
@@ -65,7 +65,7 @@ class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
                         Expanded(
                           child: _FlashcardMetric(
                             label: 'Đã nhớ',
-                            value: '${StatsService.flashcardsMasteredToday}',
+                            value: '—',
                             color: statsSuccess,
                           ),
                         ),
@@ -73,7 +73,7 @@ class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
                         Expanded(
                           child: _FlashcardMetric(
                             label: 'Cần ôn lại',
-                            value: '${StatsService.flashcardsDueToday}',
+                            value: '—',
                             color: statsDanger,
                           ),
                         ),
@@ -81,7 +81,7 @@ class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
                         Expanded(
                           child: _FlashcardMetric(
                             label: 'Trong tuần',
-                            value: '${StatsService.flashcardsReviewedThisWeek}',
+                            value: '—',
                             color: AuthColors.navy,
                           ),
                         ),
@@ -100,17 +100,22 @@ class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
                       style: AuthTextStyles.label,
                     ),
                     const SizedBox(height: 12),
-                    StatBarChart(
-                      days: reviewDays,
-                      selectedDate: _selectedDate,
-                      onDayTap: (date) => setState(() => _selectedDate = date),
-                    ),
+                    if (reviewDays.any((day) => day.minutes > 0))
+                      StatBarChart(
+                        days: reviewDays,
+                        selectedDate: _selectedDate,
+                        onDayTap: (date) =>
+                            setState(() => _selectedDate = date),
+                      )
+                    else
+                      const Center(child: Text('Chưa có dữ liệu flashcard.')),
                     const SizedBox(height: 8),
-                    Text(
-                      '${weekdayLabel(selectedDay.date)} · ${selectedDay.minutes} phút ôn tập',
-                      textAlign: TextAlign.center,
-                      style: AuthTextStyles.caption,
-                    ),
+                    if (reviewDays.any((day) => day.minutes > 0))
+                      Text(
+                        '${weekdayLabel(selectedDay.date)} · ${selectedDay.minutes} phút ôn tập',
+                        textAlign: TextAlign.center,
+                        style: AuthTextStyles.caption,
+                      ),
                   ],
                 ),
               ),
@@ -126,13 +131,7 @@ class _FlashcardStatsScreenState extends State<FlashcardStatsScreen> {
                 _FlashcardTopicRow(topic: StatsService.flashcardTopics[index]),
               ],
               const SizedBox(height: 16),
-              InsightCard(
-                title:
-                    'Bạn đã nhớ ${StatsService.flashcardsMasteredToday}/'
-                    '${StatsService.flashcardsReviewedToday} thẻ hôm nay',
-                detail: 'Tiếp tục ôn lại các thẻ cần ghi nhớ.',
-                leading: const _FlashcardIcon(),
-              ),
+              const Text('Chưa có dữ liệu để tạo gợi ý ôn tập.'),
             ],
           ),
         ),
@@ -237,24 +236,6 @@ class _FlashcardTopicRow extends StatelessWidget {
         const SizedBox(height: 7),
         ProgressBarRow(label: '', progress: topic.progress),
       ],
-    );
-  }
-}
-
-class _FlashcardIcon extends StatelessWidget {
-  const _FlashcardIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 39,
-      height: 39,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AuthColors.navyTint,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: const Icon(Icons.style_outlined, color: AuthColors.navy, size: 20),
     );
   }
 }

@@ -8,40 +8,45 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/error/failure.dart';
 import '../../domain/entities/ai_answer.dart';
 import '../../domain/repositories/ai_planner_repository.dart';
-import '../../domain/services/ai_offline_fallback.dart';
-import '../datasources/ai_answer_cache.dart';
 import '../datasources/ai_remote_datasource.dart';
 import '../datasources/ai_service.dart';
 import '../models/ai_models.dart';
 
 class AiPlannerRepositoryImpl implements AiPlannerRepository {
-  AiPlannerRepositoryImpl(
-    this._dataSource, {
-    this._remoteDataSource,
-    AiAnswerCache? cache,
-    AiOfflineFallback? fallback,
-  }) : _cache = cache ?? AiAnswerCache(),
-       _fallback = fallback ?? const AiOfflineFallback();
+  AiPlannerRepositoryImpl(this._dataSource, {this._remoteDataSource});
 
   final AiService _dataSource;
   final AiRemoteDataSource? _remoteDataSource;
-  final AiAnswerCache _cache;
-  final AiOfflineFallback _fallback;
 
   @override
-  Future<Result<AiAnswer>> ask(String question, {String? context}) async {
+  Future<Result<AiAnswer>> ask(
+    String question, {
+    String? context,
+    String? chatId,
+    String? documentId,
+    void Function(String token)? onToken,
+  }) async {
     final remote = _remoteDataSource;
     if (remote == null) {
       return Left(AiFailure('Dịch vụ AI chưa được cấu hình cho ứng dụng này.'));
     }
     try {
-      final answer = await remote.ask(question, context: context);
-      await _cache.write(answer);
+      final answer = await remote.ask(
+        question,
+        context: context,
+        chatId: chatId,
+        documentId: documentId,
+        onToken: onToken,
+      );
       return Right(answer);
     } on SocketException catch (_) {
-      return _offlineResult(question);
+      return const Left(
+        AiFailure('Không có kết nối mạng. Hãy kiểm tra Wi-Fi và thử lại.'),
+      );
     } on TimeoutException catch (_) {
       return Left(AiFailure('Máy chủ AI phản hồi quá lâu. Vui lòng thử lại.'));
+    } on FormatException catch (error) {
+      return Left(AiFailure(error.message.toString()));
     } on FunctionException catch (error) {
       final details = error.details;
       final serverMessage = details is Map
@@ -67,6 +72,7 @@ class AiPlannerRepositoryImpl implements AiPlannerRepository {
     String? fileName,
     String? contentType,
     Uint8List? bytes,
+    String? extractedText,
   }) async {
     final remote = _remoteDataSource;
     if (remote == null) {
@@ -79,6 +85,7 @@ class AiPlannerRepositoryImpl implements AiPlannerRepository {
         fileName: fileName,
         contentType: contentType,
         bytes: bytes,
+        extractedText: extractedText,
       );
       return Right(result);
     } on FunctionException catch (error) {
@@ -116,17 +123,6 @@ class AiPlannerRepositoryImpl implements AiPlannerRepository {
     } on Object catch (error) {
       return Left(AiFailure('Không tải được lịch sử tóm tắt: $error'));
     }
-  }
-
-  Future<Result<AiAnswer>> _offlineResult([String? question]) async {
-    final cached = await _cache.read();
-    if (cached != null) return Right(cached);
-    return Right(
-      AiAnswer(
-        answer: _fallback.answerFor(question ?? ''),
-        model: 'offline-fallback',
-      ),
-    );
   }
 
   @override

@@ -1,27 +1,155 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
 
-import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
-import 'package:flutter_application_1/features/ai_planner/domain/usecases/ai_planner_usecases.dart';
+import 'package:flutter_application_1/core/presentation/app_route_observer.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
+import 'package:flutter_application_1/features/ai_planner/data/datasources/ai_remote_datasource.dart';
+import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
 import 'package:flutter_application_1/features/ai_planner/presentation/providers/ai_planner_providers.dart';
 import 'package:flutter_application_1/features/ai_planner/presentation/widgets/ai_widgets.dart';
+import 'package:flutter_application_1/features/documents/data/models/document.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/study_activity_sync_service.dart';
+import 'package:flutter_application_1/features/progress/data/models/active_interval_clock.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key});
+  const AiChatScreen({super.key, this.initialChatId});
+  final String? initialChatId;
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
 }
 
-class _AiChatScreenState extends ConsumerState<AiChatScreen> {
+class _AiChatScreenState extends ConsumerState<AiChatScreen>
+    with WidgetsBindingObserver, RouteAware {
   final _controller = TextEditingController();
-  final _service = AiService.instance;
+  final _remote = AiRemoteDataSource(Supabase.instance.client);
   final _scrollController = ScrollController();
+  final List<AiChatMessage> _messages = [];
+  String? _chatId;
+  String? _documentId;
+  String? _documentTitle;
   bool _typing = false;
+  bool _hasUsedAi = false;
+  final _activeIntervalClock = ActiveIntervalClock();
+  Timer? _activeIntervalTimer;
+  Future<void> _activityWriteQueue = Future<void>.value();
+  ModalRoute<dynamic>? _subscribedRoute;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.initialChatId case final chatId?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openChat(chatId));
+    }
+  }
+
+  Future<void> _openChat(String chatId) async {
+    try {
+      final messages = await _remote.getMessages(chatId);
+      if (!mounted) return;
+      setState(() {
+        _chatId = chatId;
+        _messages
+          ..clear()
+          ..addAll(messages);
+      });
+      _scrollToBottom(animate: false);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không mở được cuộc trò chuyện: $error')),
+        );
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) appRouteObserver.unsubscribe(this);
+      _subscribedRoute = route;
+      appRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() => _closeActiveInterval();
+
+  @override
+  void didPopNext() => _startActiveInterval();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startActiveInterval();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      _closeActiveInterval();
+    }
+  }
+
+  void _startActiveInterval() {
+    if (!_hasUsedAi ||
+        _activeIntervalClock.isRunning ||
+        _subscribedRoute?.isCurrent == false) {
+      return;
+    }
+    _activeIntervalClock.start(
+      DateTime.now(),
+      clientEventId: StudyActivitySyncService.newClientEventId(),
+    );
+    _activeIntervalTimer?.cancel();
+    _activeIntervalTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkpointActiveInterval(),
+    );
+  }
+
+  void _checkpointActiveInterval() {
+    final interval = _activeIntervalClock.checkpoint(DateTime.now());
+    if (interval != null) {
+      unawaited(_recordActiveInterval(interval, startSync: false));
+    }
+  }
+
+  void _closeActiveInterval() {
+    _activeIntervalTimer?.cancel();
+    _activeIntervalTimer = null;
+    final interval = _activeIntervalClock.stop(DateTime.now());
+    if (interval != null) unawaited(_recordActiveInterval(interval));
+  }
+
+  Future<void> _recordActiveInterval(
+    ActiveTimeInterval interval, {
+    bool startSync = true,
+  }) {
+    _activityWriteQueue = _activityWriteQueue.then((_) async {
+      try {
+        await StudyActivitySyncService.instance.recordStudyInterval(
+          activityType: 'qa',
+          startedAt: interval.startedAt,
+          endedAt: interval.endedAt,
+          clientEventId: interval.clientEventId,
+          startSync: startSync,
+        );
+      } catch (error) {
+        StudyActivitySyncService.instance.reportLocalError(error);
+      }
+    });
+    return _activityWriteQueue;
+  }
 
   @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    _closeActiveInterval();
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -30,46 +158,189 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Future<void> _send([String? preset]) async {
     final text = (preset ?? _controller.text).trim();
     if (text.isEmpty || _typing) return;
+    _hasUsedAi = true;
+    _startActiveInterval();
     _controller.clear();
     setState(() {
-      _service.chat.add(AiChatMessage(text: text, fromUser: true));
+      _messages.add(
+        AiChatMessage(
+          text: text,
+          fromUser: true,
+          chatId: _chatId,
+          ownerId: Supabase.instance.client.auth.currentUser?.id,
+          sourceDocumentId: _documentId,
+          createdAt: DateTime.now(),
+        ),
+      );
       _typing = true;
     });
     _scrollToBottom();
     if (!mounted) return;
+    var streamedAnswer = '';
+    var assistantMessageIndex = -1;
     final result = await ref.read(askAiUseCaseProvider)(
       text,
-      context: 'Tài liệu đang học: Giải tích 1 · Chương 3.pdf',
+      chatId: _chatId,
+      documentId: _documentId,
+      onToken: (token) {
+        if (!mounted) return;
+        streamedAnswer += token;
+        final message = AiChatMessage(
+          text: streamedAnswer,
+          fromUser: false,
+          chatId: _chatId,
+          ownerId: Supabase.instance.client.auth.currentUser?.id,
+          sourceDocumentId: _documentId,
+          createdAt: DateTime.now(),
+        );
+        setState(() {
+          if (assistantMessageIndex < 0) {
+            assistantMessageIndex = _messages.length;
+            _messages.add(message);
+          } else {
+            _messages[assistantMessageIndex] = message;
+          }
+        });
+        _scrollToBottom();
+      },
     );
     if (!mounted) return;
     result.match(
       (failure) => setState(() {
-        _service.chat.add(
-          AiChatMessage(
-            text: 'Mình chưa thể trả lời lúc này: ${failure.message}',
-            fromUser: false,
-          ),
-        );
+        if (assistantMessageIndex < 0) {
+          _messages.add(
+            AiChatMessage(
+              text: 'Mình chưa thể trả lời lúc này: ${failure.message}',
+              fromUser: false,
+            ),
+          );
+        } else {
+          _messages.add(
+            AiChatMessage(
+              text: 'Kết nối bị gián đoạn: ${failure.message}',
+              fromUser: false,
+            ),
+          );
+        }
         _typing = false;
       }),
       (answer) => setState(() {
-        _service.chat.add(
-          AiChatMessage(text: answer.answer, fromUser: false),
+        _chatId = answer.chatId;
+        final message = AiChatMessage(
+          text: answer.answer,
+          fromUser: false,
+          chatId: answer.chatId,
+          ownerId: Supabase.instance.client.auth.currentUser?.id,
+          sourceDocumentId: _documentId,
+          createdAt: DateTime.now(),
         );
+        if (assistantMessageIndex < 0) {
+          _messages.add(message);
+        } else {
+          _messages[assistantMessageIndex] = message;
+        }
         _typing = false;
       }),
     );
     _scrollToBottom();
   }
 
-  void _scrollToBottom() {
+  Future<void> _chooseDocument() async {
+    final favorites = DocumentRepository.instance.savedDocuments
+        .where((document) => document.isAvailable)
+        .toList(growable: false);
+    if (favorites.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bạn chưa có tài liệu yêu thích để chọn.'),
+        ),
+      );
+      return;
+    }
+    final selected = await showModalBottomSheet<StudyDocument>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Chọn tài liệu yêu thích')),
+            for (final document in favorites)
+              ListTile(
+                title: Text(document.title),
+                subtitle: Text(document.subject),
+                onTap: () => Navigator.pop(context, document),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      setState(() {
+        _documentId = selected.id;
+        _documentTitle = selected.title;
+        _chatId = null;
+        _messages.clear();
+      });
+    }
+  }
+
+  Future<void> _showHistory() async {
+    try {
+      final chats = await _remote.getChats();
+      if (!mounted) return;
+      final selected = await showModalBottomSheet<AiChatConversation>(
+        context: context,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Lịch sử trò chuyện')),
+              if (chats.isEmpty)
+                const ListTile(title: Text('Chưa có lịch sử.')),
+              for (final chat in chats)
+                ListTile(
+                  title: Text(chat.title),
+                  subtitle: Text(chat.updatedAt.toLocal().toString()),
+                  onTap: () => Navigator.pop(context, chat),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      final messages = await _remote.getMessages(selected.id);
+      if (!mounted) return;
+      setState(() {
+        _chatId = selected.id;
+        _documentId = selected.documentId;
+        _documentTitle = null;
+        _messages
+          ..clear()
+          ..addAll(messages);
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không tải được lịch sử: $error')),
+        );
+      }
+    }
+  }
+
+  void _scrollToBottom({bool animate = true}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
+        final extent = _scrollController.position.maxScrollExtent;
+        if (animate) {
+          _scrollController.animateTo(
+            extent,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          );
+        } else {
+          _scrollController.jumpTo(extent);
+        }
       }
     });
   }
@@ -80,8 +351,16 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       child: Column(
         children: [
           const AiScreenHeader(
-            title: 'Hỏi đáp tài liệu',
-            subtitle: 'Giải tích 1 · Chương 3.pdf',
+            title: 'Trợ lý AI',
+            subtitle: 'Hỏi đáp tổng quát hoặc theo tài liệu yêu thích',
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _showHistory,
+              icon: const Icon(Icons.history),
+              label: const Text('Lịch sử'),
+            ),
           ),
           Container(
             margin: const EdgeInsets.fromLTRB(20, 10, 20, 8),
@@ -92,14 +371,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             ),
             child: Row(
               children: [
-                const AiDocFormatIcon(format: 'PDF'),
+                IconButton(
+                  tooltip: 'Chọn tài liệu yêu thích',
+                  onPressed: _chooseDocument,
+                  icon: const Icon(Icons.menu_book, color: aiNavy),
+                ),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Giải tích 1 · Chương 3',
+                        _documentTitle ?? 'Không dùng tài liệu',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 12,
@@ -108,7 +391,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         ),
                       ),
                       Text(
-                        '48 trang · đã phân tích xong',
+                        _documentId == null
+                            ? 'Câu hỏi không có ngữ cảnh tài liệu'
+                            : 'Nguồn được chọn cho câu hỏi',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 10,
@@ -119,8 +404,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   ),
                 ),
                 TextButton(
-                  onPressed: () =>
-                      Navigator.of(context).pushNamed<void>('/pick-documents'),
+                  onPressed: _chooseDocument,
                   child: const Text(
                     'Đổi',
                     style: TextStyle(
@@ -151,8 +435,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     ),
                   ),
                 ),
-                for (final message in _service.chat)
-                  ChatBubble(message: message),
+                for (final message in _messages) ChatBubble(message: message),
                 if (_typing)
                   const Align(
                     alignment: Alignment.centerLeft,
@@ -183,11 +466,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   onTap: () => _send('Tạo 5 câu hỏi về chương này'),
                 ),
                 const SizedBox(width: 7),
-                SuggestionChip(
-                  label: 'Tóm tắt chương',
-                  onTap: () =>
-                      Navigator.of(context).pushNamed<void>('/pick-documents'),
-                ),
+                SuggestionChip(label: 'Tóm tắt chương', onTap: _chooseDocument),
               ],
             ),
           ),
@@ -204,9 +483,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () =>
-                        Navigator.of(context)
-                            .pushNamed<void>('/pick-documents'),
+                    onPressed: _chooseDocument,
                     icon: const Icon(
                       Icons.add_circle_outline,
                       color: aiNavy,

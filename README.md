@@ -18,6 +18,7 @@
 8. [Chuyển Figma sang code](#chuyển-figma-sang-code)
 9. [Trạng thái triển khai](#trạng-thái-triển-khai)
 10. [Lưu ý](#lưu-ý)
+11. [Quy trình phát triển bằng Spec Kit](#quy-trình-phát-triển-bằng-spec-kit)
 
 ---
 
@@ -41,7 +42,7 @@
 - **Điều hướng:** `go_router` hoặc `Navigator` (named routes)
 - **Quản lý trạng thái:** `ChangeNotifier` / `ValueNotifier` đơn giản
 - **Biểu đồ:** vẽ bằng `CustomPainter` (không cần package ngoài)
-- **Dữ liệu:** mock data trong bộ nhớ, chưa có backend
+- **Backend:** Supabase cho dữ liệu và xác thực; một số luồng user vẫn cần hoàn thiện hoặc còn dùng dữ liệu giả
 - **Thiết kế → code:** Figma Dev Mode, Figma MCP, VS Code, GitHub Copilot (Agent)
 
 ## Yêu cầu hệ thống
@@ -155,3 +156,35 @@ Dự án có gần 200 frame Figma nên không dựng từng màn bằng tay. Qu
 5. **Viết prompt** theo mẫu: bối cảnh, danh sách frame, `BUILD`, `FLOW`, `RULES`; dùng Copilot Chat ở chế độ **Agent**.
 6. **Chạy thử và commit** sau mỗi nhóm màn hình.
 
+Hướng dẫn đầy đủ, có hình minh chứng và prompt mẫu: [`docs/Huong_dan_Figma_sang_Flutter.docx`](docs/Huong_dan_Figma_sang_Flutter.docx).
+
+## Trạng thái triển khai
+
+Đánh dấu theo tiến độ thực tế của dự án.
+
+- [x] Màn hình chờ
+- [x] Đăng nhập / Đăng ký (dữ liệu giả)
+- [x] Trang chủ + thanh điều hướng + nút AI nổi
+- [ ] Hồ sơ
+- [ ] Tài liệu
+- [ ] Lịch
+- [ ] Thống kê
+- [ ] Quiz
+- [ ] Trợ lý AI
+- [x] Kết nối Supabase cho dữ liệu và trang quản trị
+- [ ] Hoàn thiện các luồng dữ liệu phía user
+- [ ] Chế độ tối
+
+## Lưu ý
+
+- Supabase đã được dùng cho dữ liệu; mức độ hoàn thiện và nguồn dữ liệu cần kiểm tra theo từng tính năng.
+- Một số luồng phía user vẫn còn dùng dữ liệu giả hoặc chưa nối đầy đủ; không coi giao diện là bằng chứng chức năng đã hoàn tất.
+- Ảnh, logo, icon xuất từ Figma đặt trong `assets/images/` và phải khai báo trong `pubspec.yaml`.
+- Chữ tiếng Việt cần font hỗ trợ dấu (ví dụ Be Vietnam Pro, Inter).
+- Mã nguồn do AI sinh ra cần được đọc và kiểm tra trước khi dùng cho sản phẩm thật.
+
+## Quy trình phát triển bằng Spec Kit
+
+Repo đã được khởi tạo Spec Kit cho GitHub Copilot. Đọc [constitution](.specify/memory/constitution.md) trước khi tạo thay đổi và xem [danh sách spec chức năng user](specs/README.md).
+
+Với từng spec, thực hiện lần lượt `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze`, rồi mới `/speckit-implement` và `/speckit-converge`. Chỉ xử lý một spec mỗi lượt; không triển khai đồng thời toàn bộ roadmap.

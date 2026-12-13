@@ -1,5 +1,46 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../progress/data/datasources/study_activity_sync_service.dart';
+import '../datasources/document_sync_queue.dart';
+
+class ReadingProgressSave {
+  const ReadingProgressSave({
+    required this.currentPage,
+    required this.totalPages,
+    required this.lastOpenedAt,
+  });
+
+  final int currentPage;
+  final int totalPages;
+  final DateTime lastOpenedAt;
+}
+
+DateTime clampProgressTimestamp(DateTime incoming, DateTime serverNow) {
+  final utcNow = serverNow.toUtc();
+  final utcIncoming = incoming.toUtc();
+  return utcIncoming.isAfter(utcNow.add(const Duration(minutes: 5)))
+      ? utcNow
+      : utcIncoming;
+}
+
+bool incomingProgressWins({
+  required DateTime incomingTimestamp,
+  required int incomingPage,
+  required DateTime storedTimestamp,
+  required int storedPage,
+}) {
+  final timestampOrder = incomingTimestamp.compareTo(storedTimestamp);
+  return timestampOrder > 0 ||
+      (timestampOrder == 0 && incomingPage > storedPage);
+}
+
+int normalizeCurrentPage({required int currentPage, required int totalPages}) {
+  if (currentPage < 0 || totalPages < 0) {
+    throw ArgumentError('Page values cannot be negative.');
+  }
+  return totalPages > 0 ? currentPage.clamp(0, totalPages) : currentPage;
+}
+
 class ProgressRepository {
   const ProgressRepository(this._client);
 
@@ -34,30 +75,66 @@ class ProgressRepository {
         .toList(growable: false);
   }
 
-  Future<void> saveReadingProgress({
+  Future<int?> getSavedReadingPage(
+    String documentId, {
+    DocumentSyncQueue? syncQueue,
+  }) async {
+    final userId = _requireUserId();
+    try {
+      final row = await _client
+          .from('reading_progress')
+          .select('current_page')
+          .eq('user_id', userId)
+          .eq('document_id', documentId)
+          .maybeSingle();
+      return (row?['current_page'] as num?)?.toInt();
+    } catch (_) {
+      return syncQueue?.getPendingReadingPage(documentId);
+    }
+  }
+
+  Future<Map<String, dynamic>?> saveReadingProgress({
     required String documentId,
     required int currentPage,
     required int totalPages,
+    DocumentSyncQueue? syncQueue,
+    DateTime? savedAt,
   }) async {
     final userId = _requireUserId();
-    final safeTotalPages = totalPages < 0 ? 0 : totalPages;
-    final safeCurrentPage = currentPage < 0
-        ? 0
-        : safeTotalPages > 0 && currentPage > safeTotalPages
-        ? safeTotalPages
-        : currentPage;
-    final percent = safeTotalPages == 0
-        ? 0.0
-        : (safeCurrentPage / safeTotalPages * 100).clamp(0, 100).toDouble();
-    await _client.from('reading_progress').upsert({
-      'user_id': userId,
-      'document_id': documentId,
-      'current_page': safeCurrentPage,
-      'total_pages': safeTotalPages,
-      'percent': percent,
-      'last_opened_at': DateTime.now().toUtc().toIso8601String(),
-      'is_finished': safeTotalPages > 0 && safeCurrentPage >= safeTotalPages,
-    }, onConflict: 'user_id,document_id');
+    final save = ReadingProgressSave(
+      currentPage: normalizeCurrentPage(
+        currentPage: currentPage,
+        totalPages: totalPages,
+      ),
+      totalPages: totalPages,
+      lastOpenedAt: (savedAt ?? DateTime.now()).toUtc(),
+    );
+    try {
+      final result = await _client.rpc(
+        'save_reading_progress',
+        params: {
+          'p_document_id': documentId,
+          'p_current_page': save.currentPage,
+          'p_total_pages': save.totalPages,
+          'p_saved_at': save.lastOpenedAt.toIso8601String(),
+        },
+      );
+      if (result is Map) return Map<String, dynamic>.from(result);
+      if (result is List && result.isNotEmpty && result.first is Map) {
+        return Map<String, dynamic>.from(result.first as Map);
+      }
+      return null;
+    } catch (_) {
+      if (syncQueue == null) rethrow;
+      await syncQueue.enqueueReadingProgress(
+        ownerId: userId,
+        documentId: documentId,
+        currentPage: save.currentPage,
+        totalPages: save.totalPages,
+        savedAt: save.lastOpenedAt,
+      );
+      return null;
+    }
   }
 
   Future<void> recordSession({
@@ -65,19 +142,18 @@ class ProgressRepository {
     required String subject,
     required DateTime startedAt,
     required DateTime endedAt,
+    required String clientEventId,
+    bool startSync = true,
   }) async {
-    final userId = _requireUserId();
-    final seconds = endedAt.difference(startedAt).inSeconds;
-    if (seconds <= 0) return;
-    await _client.from('study_sessions').insert({
-      'user_id': userId,
-      'document_id': documentId,
-      'subject': subject,
-      'started_at': startedAt.toUtc().toIso8601String(),
-      'ended_at': endedAt.toUtc().toIso8601String(),
-      'duration_minutes': seconds ~/ 60,
-      'activity_type': 'read',
-    });
+    await StudyActivitySyncService.instance.recordStudyInterval(
+      activityType: 'read',
+      documentId: documentId,
+      subject: subject,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      clientEventId: clientEventId,
+      startSync: startSync,
+    );
   }
 
   String _requireUserId() {

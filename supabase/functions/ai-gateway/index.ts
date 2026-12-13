@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { strFromU8, unzipSync } from 'https://esm.sh/fflate@0.8.2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,6 +15,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_TEXT_CHARS = 100_000;
 const MODEL_FALLBACK = 'gemini-3.8-flash';
+const TEXT_FILE_EXTENSIONS = new Set([
+  'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'html', 'htm', 'xml',
+  'yaml', 'yml', 'log', 'sql', 'java', 'dart', 'py', 'js', 'ts', 'css',
+  'c', 'cpp', 'h', 'cs',
+]);
 
 type UploadedFile = { name?: unknown; content_type?: unknown; base64?: unknown; extracted_text?: unknown };
 type GatewayBody = {
@@ -24,6 +30,9 @@ type GatewayBody = {
   question?: unknown;
   goal?: unknown;
   duration_minutes?: unknown;
+  exam_date?: unknown;
+  exam_time?: unknown;
+  timezone_offset_minutes?: unknown;
 };
 
 function decodeBase64(value: string): Uint8Array | null {
@@ -37,6 +46,86 @@ function decodeBase64(value: string): Uint8Array | null {
   }
 }
 
+function documentExtension(fileType: string, filePath: string) {
+  const normalizedType = fileType.toLowerCase().replace(/^\./, '');
+  const knownExtensions = new Set([
+    ...TEXT_FILE_EXTENSIONS, 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif',
+    'docx', 'pptx',
+  ]);
+  if (knownExtensions.has(normalizedType)) return normalizedType;
+  const mimeExtensions: Record<string, string> = {
+    'application/pdf': 'pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+    'image/png': 'png',
+    'image/jpeg': 'jpeg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+  };
+  if (mimeExtensions[normalizedType]) return mimeExtensions[normalizedType];
+  return filePath.split('?')[0].match(/\.([^.\/]+)$/)?.[1].toLowerCase() ?? '';
+}
+
+function decodeXml(value: string) {
+  return value.replace(
+    /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,
+    (entity, value: string) => {
+      if (value[0] === '#') {
+        const code = value[1]?.toLowerCase() === 'x'
+          ? Number.parseInt(value.slice(2), 16)
+          : Number.parseInt(value.slice(1), 10);
+        return Number.isFinite(code) && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : entity;
+      }
+      const entities: Record<string, string> = {
+        amp: '&',
+        lt: '<',
+        gt: '>',
+        quot: '"',
+        apos: "'",
+      };
+      return entities[value.toLowerCase()] ?? entity;
+    },
+  );
+}
+
+function extractOfficeText(bytes: Uint8Array, extension: 'docx' | 'pptx') {
+  let archive: Record<string, Uint8Array>;
+  try {
+    archive = unzipSync(bytes);
+  } catch {
+    throw Object.assign(new Error('Tệp Office bị lỗi hoặc không đọc được.'), {
+      code: 'invalid_document',
+      status: 422,
+    });
+  }
+
+  const paths = Object.keys(archive)
+    .filter((path) => extension === 'docx'
+      ? path === 'word/document.xml'
+      : /^ppt\/slides\/slide\d+\.xml$/.test(path))
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+  const tagPattern = extension === 'docx'
+    ? /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g
+    : /<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g;
+  const text = paths
+    .map((path) => [...strFromU8(archive[path]).matchAll(tagPattern)]
+      .map((match) => decodeXml(match[1].replace(/<[^>]+>/g, '')).trim())
+      .filter(Boolean)
+      .join(' '))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+  if (!text) {
+    throw Object.assign(new Error('Tài liệu Office không có văn bản để tóm tắt.'), {
+      code: 'empty_document',
+      status: 422,
+    });
+  }
+  return text;
+}
+
 function errorMessage(value: unknown): string {
   if (value && typeof value === 'object' && 'message' in value) {
     return String((value as { message: unknown }).message);
@@ -46,7 +135,11 @@ function errorMessage(value: unknown): string {
 
 function safeJson(text: string): unknown | null {
   const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try { return JSON.parse(cleaned); } catch { return null; }
+  try { return JSON.parse(cleaned); } catch { /* Try extracting a JSON object from surrounding prose. */ }
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { return null; }
 }
 
 Deno.serve(async (request) => {
@@ -138,6 +231,93 @@ Deno.serve(async (request) => {
     }
   };
 
+  const generateStream = async (
+    prompt: string,
+    onToken: (token: string) => void,
+    signal: AbortSignal,
+  ) => {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 2048 },
+        }),
+        signal,
+      },
+    );
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const providerMessage = errorMessage(payload?.error);
+      console.error('Gemini streaming request failed:', response.status, providerMessage);
+      throw Object.assign(
+        new Error(response.status === 429
+          ? 'AI đang quá tải hoặc đã hết quota. Vui lòng thử lại sau.'
+          : 'AI chưa thể xử lý yêu cầu. Vui lòng thử lại sau.'),
+        {
+          code: response.status === 429 ? 'quota_exceeded' : 'gemini_error',
+          status: response.status === 429 ? 429 : 502,
+        },
+      );
+    }
+    if (!response.body) {
+      throw Object.assign(new Error('AI không mở được luồng trả lời.'), {
+        code: 'empty_ai_stream',
+        status: 502,
+      });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let answer = '';
+    const consumeLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) return;
+      const data = trimmed.slice(5).trim();
+      if (!data || data === '[DONE]') return;
+      let payload: {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: unknown }> };
+        }>;
+      };
+      try {
+        payload = JSON.parse(data);
+      } catch {
+        throw Object.assign(new Error('Luồng trả lời từ AI không hợp lệ.'), {
+          code: 'invalid_ai_stream',
+          status: 502,
+        });
+      }
+      const token = payload.candidates?.[0]?.content?.parts
+        ?.map((part) => typeof part.text === 'string' ? part.text : '')
+        .join('') ?? '';
+      if (token) {
+        answer += token;
+        onToken(token);
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) consumeLine(line);
+      if (done) break;
+    }
+    if (buffer) consumeLine(buffer);
+    if (!answer.trim()) {
+      throw Object.assign(new Error('AI không trả về nội dung.'), {
+        code: 'empty_ai_response',
+        status: 502,
+      });
+    }
+    return answer.trim();
+  };
+
   const loadDocument = async (documentId: string) => {
     const { data, error } = await supabase.from('documents')
       .select('id,user_id,title,subject,file_path,file_type,file_size,extracted_text,is_published')
@@ -156,16 +336,59 @@ Deno.serve(async (request) => {
     const { data: file, error } = await supabase.storage.from('documents').download(filePath);
     if (error || !file) throw Object.assign(new Error('Không tải được tệp tài liệu.'), { code: 'file_not_readable', status: 422 });
     if (file.size > MAX_UPLOAD_BYTES) throw Object.assign(new Error('Tệp vượt quá giới hạn 15 MB.'), { code: 'file_too_large', status: 413 });
-    const mimeType = typeof document.file_type === 'string' && document.file_type.toLowerCase().includes('pdf')
-      ? 'application/pdf'
-      : file.type || 'application/octet-stream';
-    if (mimeType !== 'application/pdf') {
-      throw Object.assign(new Error('Không đọc được định dạng này. Hãy bổ sung phần trích xuất văn bản hoặc dùng PDF.'), { code: 'file_not_readable', status: 422 });
-    }
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const storedFileType = typeof document.file_type === 'string'
+      ? document.file_type
+      : '';
+    const extension = documentExtension(storedFileType, filePath) ||
+      documentExtension(file.type, filePath);
+    if (extension === 'docx' || extension === 'pptx') {
+      return {
+        text: extractOfficeText(bytes, extension).slice(0, MAX_TEXT_CHARS),
+        inlineData: undefined,
+      };
+    }
+    if (TEXT_FILE_EXTENSIONS.has(extension) || file.type.startsWith('text/')) {
+      let text = new TextDecoder('utf-8', { fatal: false }).decode(bytes).trim();
+      if (extension === 'html' || extension === 'htm' || extension === 'xml') {
+        text = decodeXml(
+          text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' '),
+        ).trim();
+      }
+      if (!text) {
+        throw Object.assign(new Error('Tài liệu không có văn bản để tóm tắt.'), { code: 'empty_document', status: 422 });
+      }
+      return { text: text.slice(0, MAX_TEXT_CHARS), inlineData: undefined };
+    }
+    const mimeType = extension === 'pdf'
+      ? 'application/pdf'
+      : ({
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        webp: 'image/webp',
+        gif: 'image/gif',
+      } as Record<string, string>)[extension];
+    if (!mimeType) {
+      throw Object.assign(
+        new Error('Định dạng chưa hỗ trợ. Hãy dùng PDF, DOCX, PPTX, ảnh hoặc tệp văn bản; tệp DOC/PPT cũ cần chuyển sang DOCX/PPTX.'),
+        { code: 'unsupported_file', status: 422 },
+      );
+    }
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return { text: '', inlineData: { mimeType, data: btoa(binary) } };
+  };
+
+  const loadFavoriteDocument = async (documentId: string) => {
+    const { data: favorite, error } = await supabase.from('document_progress')
+      .select('is_saved').eq('owner_id', user.id).eq('document_id', documentId).maybeSingle();
+    if (error || favorite?.is_saved !== true) {
+      throw Object.assign(new Error('Hãy chọn tài liệu đang có trong mục yêu thích.'), { code: 'document_not_favorite', status: 403 });
+    }
+    return loadDocument(documentId);
   };
 
   try {
@@ -177,6 +400,8 @@ Deno.serve(async (request) => {
       let inlineData: { mimeType: string; data: string } | undefined;
       let sourceType: 'saved' | 'uploaded' = 'uploaded';
       if (documentId) {
+        // Summarization is available for any document the signed-in user may read;
+        // favorite state is only a library filter, not an authorization requirement.
         document = await loadDocument(documentId) as unknown as Record<string, unknown>;
         sourceName = String(document.title ?? 'Tài liệu');
         sourceType = 'saved';
@@ -195,14 +420,35 @@ Deno.serve(async (request) => {
           const bytes = decodeBase64(encoded);
           if (!bytes) return json({ code: 'file_not_readable', error: 'Dữ liệu tệp không hợp lệ.' }, 422);
           if (bytes.byteLength > MAX_UPLOAD_BYTES) return json({ code: 'file_too_large', error: 'Tệp vượt quá giới hạn 15 MB.' }, 413);
-          if (mimeType !== 'application/pdf') return json({ code: 'file_not_readable', error: 'Định dạng này cần gửi kèm extracted_text hoặc chuyển sang PDF.' }, 422);
+          if (mimeType !== 'application/pdf' && !/^image\/(png|jpeg|webp|gif)$/.test(mimeType)) return json({ code: 'file_not_readable', error: 'Định dạng này cần gửi kèm extracted_text hoặc chuyển sang PDF/ảnh được hỗ trợ.' }, 422);
           let binary = '';
           for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
           inlineData = { mimeType, data: btoa(binary) };
         }
       }
-      const prompt = `Bạn là trợ lý học tập V-Study. Hãy tóm tắt tài liệu bằng tiếng Việt, chia thành các ý chính, khái niệm/công thức quan trọng và phần cần ghi nhớ. Không tự bịa nội dung.\n\n${text ? `Nội dung tài liệu:\n${text}` : `Hãy đọc tệp PDF đính kèm có tên ${sourceName}.`}`;
-      const content = await generate(prompt, inlineData);
+      const sourcePrompt = text
+        ? `Nội dung tài liệu:\n${text}`
+        : `Hãy đọc tệp đính kèm có tên ${sourceName}.`;
+      const validNode = (node: unknown): boolean => {
+        if (!node || typeof node !== 'object') return false;
+        const value = node as { label?: unknown; children?: unknown };
+        return typeof value.label === 'string' && value.label.trim().length > 0
+          && Array.isArray(value.children) && value.children.every(validNode);
+      };
+      const validRoot = (node: unknown): boolean => validNode(node);
+      // Produce all summary views in one model request to reduce mobile latency
+      // and avoid multiple sequential calls timing out at the edge-function boundary.
+      const generated = safeJson(await generate(
+        `Bạn là trợ lý học tập V-Study. Dựa duy nhất vào tài liệu, tạo đủ ba phần bằng tiếng Việt: tóm tắt ngắn gọn (brief), tóm tắt chi tiết có khái niệm/công thức và điều cần nhớ (detailed), sơ đồ tư duy (mind_map). Không tự bịa. Chỉ trả về JSON hợp lệ, không markdown, theo schema {"brief":"...","detailed":"...","mind_map":{"label":"chủ đề gốc","children":[{"label":"nhánh","children":[]}]}}. Sơ đồ phải có ít nhất một nhánh; mọi node phải có label không rỗng và children là mảng.\n\n${sourcePrompt}`,
+        inlineData,
+      )) as { brief?: unknown; detailed?: unknown; mind_map?: unknown } | null;
+      const brief = typeof generated?.brief === 'string' ? generated.brief : '';
+      const detailed = typeof generated?.detailed === 'string' ? generated.detailed : '';
+      const mindMap = generated?.mind_map;
+      if (!brief.trim() || !detailed.trim() || !validRoot(mindMap)) {
+        throw Object.assign(new Error('AI không tạo được đầy đủ các chế độ tóm tắt.'), { code: 'invalid_summary_modes', status: 502 });
+      }
+      const content = JSON.stringify({ brief, detailed, mind_map: mindMap });
       const { data: summary, error } = await supabase.from('ai_summaries').insert({
         user_id: user.id,
         document_id: documentId,
@@ -217,26 +463,51 @@ Deno.serve(async (request) => {
 
     if (action === 'ask') {
       const question = typeof body.question === 'string' ? body.question.trim() : '';
-      const chatId = typeof body.chat_id === 'string' ? body.chat_id : '';
       const documentId = typeof body.document_id === 'string' ? body.document_id : null;
       if (!question || question.length > 4000) return json({ code: 'invalid_question', error: 'Câu hỏi cần có từ 1 đến 4000 ký tự.' }, 400);
-      if (!chatId) return json({ code: 'invalid_chat', error: 'Thiếu cuộc trò chuyện.' }, 400);
-      const { data: chat, error: chatError } = await supabase.from('ai_chats')
-        .select('id,document_id').eq('id', chatId).eq('user_id', user.id).maybeSingle();
-      if (chatError || !chat) return json({ code: 'chat_not_found', error: 'Không tìm thấy cuộc trò chuyện.' }, 404);
-      const effectiveDocumentId = documentId ?? chat.document_id as string | null;
+      let chatId = typeof body.chat_id === 'string' ? body.chat_id : '';
+      let chatDocumentId: string | null;
+      if (!chatId) {
+        const { data: newChat, error: createChatError } = await supabase.from('ai_chats')
+          .insert({ user_id: user.id, document_id: documentId, title: 'Cuộc trò chuyện mới' })
+          .select('id,document_id').single();
+        if (createChatError || !newChat) {
+          throw Object.assign(new Error('Không thể tạo cuộc trò chuyện.'), { code: 'chat_create_failed', status: 500 });
+        }
+        chatId = newChat.id;
+        chatDocumentId = newChat.document_id;
+      } else {
+        const { data: chat, error: chatError } = await supabase.from('ai_chats')
+          .select('id,document_id').eq('id', chatId).eq('user_id', user.id).maybeSingle();
+        if (chatError || !chat) return json({ code: 'chat_not_found', error: 'Không tìm thấy cuộc trò chuyện.' }, 404);
+        chatDocumentId = chat.document_id;
+      }
+      const effectiveDocumentId = documentId ?? chatDocumentId;
       let context = '';
       let subject: string | null = null;
       let inlineData: { mimeType: string; data: string } | undefined;
-      if (effectiveDocumentId) {
-        const document = await loadDocument(effectiveDocumentId);
-        subject = typeof document.subject === 'string' ? document.subject : null;
-        const content = await documentContent(document);
-        inlineData = content.inlineData;
-        context = content.text || 'Tệp PDF được đính kèm ở lượt hỏi đầu.';
-      }
-      const { data: history } = await supabase.from('ai_messages').select('role,content')
+      const historyPromise = supabase.from('ai_messages').select('role,content')
         .eq('chat_id', chatId).eq('user_id', user.id).order('created_at', { ascending: false }).limit(12);
+      const documentPromise = effectiveDocumentId
+        ? (async () => {
+          const document = await loadFavoriteDocument(effectiveDocumentId);
+          const content = await documentContent(document);
+          return {
+            subject: typeof document.subject === 'string' ? document.subject : null,
+            content,
+          };
+        })()
+        : Promise.resolve(null);
+      const [historyResult, documentResult] = await Promise.all([
+        historyPromise,
+        documentPromise,
+      ]);
+      if (effectiveDocumentId) {
+        subject = documentResult?.subject ?? null;
+        inlineData = documentResult?.content.inlineData;
+        context = documentResult?.content.text || 'Tệp PDF được đính kèm ở lượt hỏi đầu.';
+      }
+      const { data: history } = historyResult;
       const orderedHistory = (history ?? []).reverse();
       const { error: userMessageError } = await supabase.from('ai_messages').insert({
         user_id: user.id, chat_id: chatId, role: 'user', content: question,
@@ -248,24 +519,121 @@ Deno.serve(async (request) => {
         orderedHistory.map((message) => `${message.role === 'assistant' ? 'Trợ lý' : 'Sinh viên'}: ${message.content}`).join('\n'),
         `Sinh viên: ${question}`,
       ].filter(Boolean).join('\n\n');
-      const answer = await generate(prompt, inlineData);
-      const { data: assistantMessage, error: answerError } = await supabase.from('ai_messages').insert({
-        user_id: user.id, chat_id: chatId, role: 'assistant', content: answer,
-      }).select('id,chat_id,role,content,created_at').single();
-      if (answerError) throw Object.assign(new Error('Không lưu được câu trả lời.'), { code: 'message_save_failed', status: 500 });
-      await recordSession('qa', effectiveDocumentId, subject);
-      return json({ answer, message: assistantMessage, chat_id: chatId, model });
+      const streamController = new AbortController();
+      const streamTimeout = setTimeout(() => streamController.abort(), 55_000);
+      const encoder = new TextEncoder();
+      let clientCancelled = false;
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const send = (event: Record<string, unknown>) => {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          };
+          try {
+            const answer = await generateStream(
+              prompt,
+              (token) => send({ token }),
+              streamController.signal,
+            );
+            const [messageResult, titleResult] = await Promise.all([
+              supabase.from('ai_messages').insert({
+                user_id: user.id, chat_id: chatId, role: 'assistant', content: answer,
+              }).select('id,chat_id,role,content,created_at').single(),
+              supabase.from('ai_chats').update({
+                title: question.slice(0, 80),
+              }).eq('id', chatId).eq('user_id', user.id)
+                .eq('title', 'Cuộc trò chuyện mới'),
+              recordSession('qa', effectiveDocumentId, subject),
+            ]);
+            if (messageResult.error) {
+              throw Object.assign(new Error('Không lưu được câu trả lời.'), { code: 'message_save_failed', status: 500 });
+            }
+            if (titleResult.error) {
+              console.error('AI chat title update failed:', titleResult.error.message);
+            }
+            send({ done: true, model, chat_id: chatId });
+          } catch (error) {
+            const aborted = error instanceof DOMException && error.name === 'AbortError';
+            const code = aborted
+              ? 'ai_timeout'
+              : typeof error === 'object' && error !== null && 'code' in error
+              ? String((error as { code: unknown }).code)
+              : 'gateway_error';
+            if (!clientCancelled) {
+              console.error('ai-gateway stream error:', code, errorMessage(error));
+              send({
+                error: aborted
+                  ? 'AI phản hồi quá thời gian. Vui lòng thử lại.'
+                  : errorMessage(error),
+                code,
+              });
+            }
+          } finally {
+            clearTimeout(streamTimeout);
+            if (!clientCancelled) controller.close();
+          }
+        },
+        cancel() {
+          clientCancelled = true;
+          streamController.abort();
+          clearTimeout(streamTimeout);
+        },
+      });
+      return new Response(stream, {
+        headers: {
+          ...corsHeaders,
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+        },
+      });
     }
 
     if (action === 'roadmap') {
       const goal = typeof body.goal === 'string' ? body.goal.trim() : '';
       if (!goal || goal.length > 1000) return json({ code: 'invalid_goal', error: 'Mục tiêu cần có từ 1 đến 1000 ký tự.' }, 400);
+      const examDate = typeof body.exam_date === 'string' ? body.exam_date : null;
+      const examTime = typeof body.exam_time === 'string' ? body.exam_time : null;
+      const timezoneOffsetMinutes = typeof body.timezone_offset_minutes === 'number' &&
+          Number.isInteger(body.timezone_offset_minutes) &&
+          Math.abs(body.timezone_offset_minutes) <= 840
+        ? body.timezone_offset_minutes
+        : 0;
+      const localNow = new Date(Date.now() + timezoneOffsetMinutes * 60_000);
+      const localToday = localNow.toISOString().slice(0, 10);
+      const localCurrentTime = localNow.toISOString().slice(11, 16);
+      const validClockTime = (value: string | null): value is string =>
+        value !== null && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+      if (examDate) {
+        const parsedExamDate = new Date(`${examDate}T00:00:00.000Z`);
+        const examMinutes = validClockTime(examTime)
+          ? Number(examTime.slice(0, 2)) * 60 + Number(examTime.slice(3, 5))
+          : -1;
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(examDate) ||
+          Number.isNaN(parsedExamDate.getTime()) ||
+          parsedExamDate.toISOString().slice(0, 10) !== examDate ||
+          !validClockTime(examTime) ||
+          examDate < localToday ||
+          (examDate === localToday &&
+            parsedExamDate.getTime() + examMinutes * 60_000 <= localNow.getTime())
+        ) {
+          return json({
+            code: 'invalid_exam_date',
+            error: 'Chọn ngày và giờ thi trong tương lai.',
+          }, 400);
+        }
+      }
+      const dayNumber = (date: string) => {
+        const [year, month, day] = date.split('-').map(Number);
+        return Date.UTC(year, month - 1, day) / 86_400_000;
+      };
+      const daysUntilExam = examDate ? dayNumber(examDate) - dayNumber(localToday) : null;
       const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-      const [sessionsResult, progressResult] = await Promise.all([
+      const [sessionsResult, progressResult, scheduleResult] = await Promise.all([
         supabase.from('study_sessions').select('subject,started_at,duration_minutes,activity_type').eq('user_id', user.id).gte('started_at', since).order('started_at', { ascending: false }).limit(500),
         supabase.from('reading_progress').select('document_id,current_page,total_pages,percent,last_opened_at,is_finished,documents(title,subject)').eq('user_id', user.id).eq('is_finished', false).order('last_opened_at', { ascending: false }).limit(100),
+        supabase.from('deadlines').select('title,subject_name,starts_at,ends_at,location,repeat_rule').eq('owner_id', user.id).eq('event_type', 'classSession').or(`ends_at.gte.${new Date().toISOString()},repeat_rule.eq.Hằng tuần,repeat_rule.eq.Hằng tháng`).order('starts_at').limit(200),
       ]);
-      if (sessionsResult.error || progressResult.error) throw Object.assign(new Error('Không tải được thống kê học tập.'), { code: 'stats_load_failed', status: 500 });
+      if (sessionsResult.error || progressResult.error || scheduleResult.error) throw Object.assign(new Error('Không tải được dữ liệu học tập hoặc thời khóa biểu.'), { code: 'stats_load_failed', status: 500 });
       const sessions = sessionsResult.data ?? [];
       const minutesBySubject: Record<string, number> = {};
       const days = new Set<string>();
@@ -274,6 +642,10 @@ Deno.serve(async (request) => {
         minutesBySubject[name] = (minutesBySubject[name] ?? 0) + (Number(session.duration_minutes) || 0);
         days.add(String(session.started_at).slice(0, 10));
       }
+      const localDateTime = (value: string) =>
+        new Date(new Date(value).getTime() + timezoneOffsetMinutes * 60_000);
+      const localClock = (date: Date) =>
+        `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
       const basedOnStats = {
         period_days: 60,
         session_count: sessions.length,
@@ -290,17 +662,185 @@ Deno.serve(async (request) => {
           percent: item.percent,
           last_opened_at: item.last_opened_at,
         })),
+        confirmed_classes: (scheduleResult.data ?? []).map((item) => ({
+          title: item.subject_name || item.title,
+          day: localDateTime(item.starts_at).toISOString().slice(0, 10),
+          start_time: localClock(localDateTime(item.starts_at)),
+          end_time: localClock(localDateTime(item.ends_at)),
+          location: item.location,
+          repeat_rule: item.repeat_rule,
+        })),
       };
-      const answer = await generate([
+      const horizonGuidance = !examDate
+        ? 'Chưa có ngày thi: tạo kế hoạch 7 ngày với trọng tâm khác nhau từng ngày, có luyện tập và ôn lặp lại.'
+        : daysUntilExam === 0
+        ? `Thi hôm nay lúc ${examTime}: chỉ xếp ôn nhẹ nếu còn đủ thời gian và kết thúc trước giờ thi ít nhất 60 phút; nếu không còn khung phù hợp thì không xếp thêm buổi.`
+        : daysUntilExam === 1
+        ? `Còn 1 ngày: ưu tiên phần trọng tâm, điểm yếu và một lượt tự kiểm tra; không nhồi quá nhiều. Ngày thi ${examDate} lúc ${examTime}, kết thúc mọi buổi ôn chậm nhất trước giờ thi 60 phút.`
+        : daysUntilExam === 2
+        ? `Còn 2 ngày: ngày đầu củng cố nền tảng và phần yếu; ngày kế tiếp luyện đề, sửa lỗi và ôn nhẹ. Ngày thi ${examDate} lúc ${examTime}, không xếp lịch sau giờ thi và kết thúc trước giờ thi ít nhất 60 phút.`
+        : daysUntilExam! <= 7
+        ? `Còn ${daysUntilExam} ngày: chia trọng tâm riêng cho từng ngày, xen kẽ học kiến thức, chủ động nhớ lại, luyện câu hỏi và sửa lỗi.`
+        : daysUntilExam! <= 31
+        ? 'Kỳ thi trong khoảng một tháng: chia thành các giai đoạn theo tuần — tuần 1 rà soát nền tảng, tuần 2 học sâu và luyện dạng bài, tuần 3 luyện đề và vá lỗ hổng, tuần cuối ôn tổng hợp và giảm tải.'
+        : `Kỳ thi còn ${daysUntilExam} ngày: chia mục tiêu theo tuần, xen kẽ học mới, luyện tập, ôn lặp lại và tuần tổng kết trước kỳ thi.`;
+      const roadmapPrompt = [
         'Tạo lộ trình học cá nhân hóa bằng tiếng Việt. Dữ liệu người học là dữ liệu thật bên dưới; không được bịa lịch sử.',
-        'Chỉ trả về JSON hợp lệ, không markdown, theo cấu trúc: {"title":string,"overview":string,"weeks":[{"week":number,"focus":string,"days":[{"day":string,"tasks":[string],"minutes":number}]}]}.',
+        `Hôm nay theo giờ địa phương là ${localToday}, hiện tại ${localCurrentTime}. Ngày và giờ trong JSON phải là giờ địa phương.`,
+        'Chỉ trả về JSON hợp lệ, không markdown, theo cấu trúc: {"title":string,"overview":string,"weeks":[{"week":number,"focus":string,"days":[{"day":"YYYY-MM-DD","tasks":[string],"minutes":number,"start_time":"HH:mm","end_time":"HH:mm"}]}]}.',
         basedOnStats.insufficient_data ? 'Người dùng có dưới 3 buổi học: hãy tạo lộ trình cơ bản dựa trên mục tiêu, đồng thời thận trọng vì dữ liệu còn ít.' : 'Cá nhân hóa khối lượng theo môn học và tài liệu còn đọc dở.',
+        'Mỗi buổi dài 25–90 phút. Chỉ xếp trong các khung 08:00–11:30, 13:30–17:30 hoặc 19:00–21:00; không xếp trong giờ ăn, nghỉ, ngủ (22:00–07:00), hoặc trong vòng 30 phút trước/sau lớp đã xác nhận. Không xếp lịch quá khứ.',
+        'Các ngày học phải có nội dung cụ thể theo từng chủ đề, không lặp cùng một danh sách chung mỗi ngày. Chừa khoảng nghỉ giữa các buổi.',
+        horizonGuidance,
+        examDate && examTime
+          ? `Ngày thi ${examDate}, bắt đầu lúc ${examTime} theo giờ địa phương. Không xếp bất kỳ buổi học nào sau ngày thi; ngày thi chỉ được ôn nhẹ nếu kết thúc trước giờ thi ít nhất 60 phút để còn ăn uống, nghỉ ngơi và di chuyển.`
+          : '',
+        `Bắt đầu từ hôm nay ${localToday}; với hôm nay, mọi buổi phải bắt đầu sau ${localCurrentTime}.`,
+        'Không xếp thời gian học trùng với confirmed_classes; giờ lớp trong dữ liệu đều là giờ địa phương. Nếu không còn khung phù hợp thì giảm số buổi, không dùng giờ ăn/ngủ để nhồi.',
         `Mục tiêu: ${goal}`,
         `Thống kê thật (60 ngày): ${JSON.stringify(basedOnStats)}`,
-      ].join('\n\n'));
-      const content = safeJson(answer);
-      if (!content || typeof content !== 'object' || !Array.isArray((content as { weeks?: unknown }).weeks)) {
-        throw Object.assign(new Error('AI trả về lộ trình không đúng định dạng. Vui lòng thử lại.'), { code: 'invalid_roadmap_response', status: 502 });
+      ].join('\n\n');
+      let content: unknown = safeJson(await generate(roadmapPrompt));
+      const classes = (scheduleResult.data ?? []) as Array<{
+        starts_at: string;
+        ends_at: string;
+        repeat_rule: string;
+        title?: string | null;
+        subject_name?: string | null;
+      }>;
+      const validTime = (value: unknown): value is string =>
+        typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+      const minuteOfDay = (value: string) => {
+        const [hour, minute] = value.split(':').map(Number);
+        return hour * 60 + minute;
+      };
+      const repeatsOn = (event: (typeof classes)[number], proposedDay: string) => {
+        const startsAt = localDateTime(event.starts_at);
+        const firstDay = startsAt.toISOString().slice(0, 10);
+        if (proposedDay < firstDay) return false;
+        if (proposedDay === firstDay) return true;
+        const target = new Date(`${proposedDay}T00:00:00.000Z`);
+        if (event.repeat_rule === 'Hằng tuần') {
+          return target.getUTCDay() === startsAt.getUTCDay();
+        }
+        if (event.repeat_rule === 'Hằng tháng') {
+          return target.getUTCDate() === startsAt.getUTCDate();
+        }
+        return false;
+      };
+      for (let generationAttempt = 0; generationAttempt < 2; generationAttempt++) {
+        if (!content || typeof content !== 'object' || !Array.isArray((content as { weeks?: unknown }).weeks)) {
+          throw Object.assign(new Error('AI trả về lộ trình không đúng định dạng. Vui lòng thử lại.'), { code: 'invalid_roadmap_response', status: 502 });
+        }
+        const roadmapContent = content as {
+          title?: unknown;
+          overview?: unknown;
+          weeks: Array<{ week?: unknown; focus?: unknown; days?: unknown }>;
+        };
+        const plannedSlots = new Map<string, Array<{ start: number; end: number }>>();
+        const scheduleConflicts: string[] = [];
+        if (
+          typeof roadmapContent.title !== 'string' || !roadmapContent.title.trim() ||
+          typeof roadmapContent.overview !== 'string' || !roadmapContent.overview.trim() ||
+          roadmapContent.weeks.length === 0
+        ) {
+          throw Object.assign(new Error('Lộ trình AI thiếu tiêu đề, mô tả hoặc tuần học.'), { code: 'invalid_roadmap_response', status: 502 });
+        }
+        for (const week of roadmapContent.weeks) {
+          if (typeof week.week !== 'number' || week.week < 1 || typeof week.focus !== 'string' || !week.focus.trim() || !Array.isArray(week.days)) {
+            throw Object.assign(new Error('Dữ liệu tuần trong lộ trình không hợp lệ.'), { code: 'invalid_roadmap_response', status: 502 });
+          }
+          if (week.days.length === 0) {
+            throw Object.assign(new Error('Tuần trong lộ trình chưa có buổi học nào.'), { code: 'invalid_roadmap_response', status: 502 });
+          }
+          for (const rawDay of week.days) {
+            if (!rawDay || typeof rawDay !== 'object') {
+              throw Object.assign(new Error('Dữ liệu buổi học trong lộ trình không hợp lệ.'), { code: 'invalid_roadmap_response', status: 502 });
+            }
+            const day = rawDay as { day?: unknown; tasks?: unknown; minutes?: unknown; start_time?: unknown; end_time?: unknown };
+            if (
+              typeof day.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.day) ||
+              !Array.isArray(day.tasks) || day.tasks.length === 0 ||
+              !day.tasks.every((task) => typeof task === 'string' && task.trim()) ||
+              typeof day.minutes !== 'number' || day.minutes < 25 || day.minutes > 90 ||
+              !validTime(day.start_time) || !validTime(day.end_time) ||
+              minuteOfDay(day.end_time) <= minuteOfDay(day.start_time)
+            ) {
+              throw Object.assign(new Error('Ngày, nội dung hoặc khung giờ trong lộ trình không hợp lệ.'), { code: 'invalid_roadmap_response', status: 502 });
+            }
+            const proposedDate = new Date(`${day.day}T00:00:00.000Z`);
+            if (Number.isNaN(proposedDate.getTime()) || proposedDate.toISOString().slice(0, 10) !== day.day) {
+              throw Object.assign(new Error('Ngày trong lộ trình không tồn tại.'), { code: 'invalid_roadmap_response', status: 502 });
+            }
+            const proposedStart = minuteOfDay(day.start_time);
+            const proposedEnd = minuteOfDay(day.end_time);
+            if (proposedEnd - proposedStart < day.minutes || proposedEnd - proposedStart > 90) {
+              throw Object.assign(new Error('Thời lượng buổi học dài hơn khung giờ được đề xuất.'), { code: 'invalid_roadmap_response', status: 502 });
+            }
+            const allowedWindows = [
+              { start: 8 * 60, end: 11 * 60 + 30 },
+              { start: 13 * 60 + 30, end: 17 * 60 + 30 },
+              { start: 19 * 60, end: 21 * 60 },
+            ];
+            if (!allowedWindows.some((window) => proposedStart >= window.start && proposedEnd <= window.end)) {
+              scheduleConflicts.push(`${day.day} ${day.start_time}-${day.end_time} nằm ngoài khung giờ học phù hợp`);
+            }
+            if (day.day < localToday) {
+              scheduleConflicts.push(`${day.day} ${day.start_time}-${day.end_time} đã ở trong quá khứ`);
+            } else if (day.day === localToday) {
+              const localStart = dayNumber(day.day) * 86_400_000 + proposedStart * 60_000;
+              if (localStart <= localNow.getTime()) {
+                scheduleConflicts.push(`${day.day} ${day.start_time}-${day.end_time} đã qua giờ hiện tại ${localCurrentTime}`);
+              }
+            }
+            if (examDate && examTime) {
+              if (day.day > examDate) {
+                scheduleConflicts.push(`${day.day} ${day.start_time}-${day.end_time} nằm sau ngày thi ${examDate}`);
+              } else if (day.day === examDate) {
+                const examStart = dayNumber(examDate) * 86_400_000 + minuteOfDay(examTime) * 60_000;
+                const studyEnd = dayNumber(day.day) * 86_400_000 + proposedEnd * 60_000;
+                if (studyEnd > examStart - 60 * 60_000) {
+                  scheduleConflicts.push(`${day.day} ${day.start_time}-${day.end_time} không kết thúc trước giờ thi ${examTime} ít nhất 60 phút`);
+                }
+              }
+            }
+            const overlappingClasses = classes.filter((event) => {
+              const startsAt = localDateTime(event.starts_at);
+              const endsAt = localDateTime(event.ends_at);
+              const classStart = startsAt.getUTCHours() * 60 + startsAt.getUTCMinutes() - 30;
+              const classEnd = endsAt.getUTCHours() * 60 + endsAt.getUTCMinutes() + 30;
+              return repeatsOn(event, day.day) &&
+                proposedStart < classEnd &&
+                proposedEnd > classStart;
+            });
+            if (overlappingClasses.length > 0) {
+              scheduleConflicts.push(
+                `${day.day} ${day.start_time}-${day.end_time} trùng ${overlappingClasses.map((event) => {
+                  const startsAt = localDateTime(event.starts_at);
+                  const endsAt = localDateTime(event.ends_at);
+                  const title = event.subject_name || event.title || 'lớp đã xác nhận';
+                  return `${title} (${localClock(startsAt)}–${localClock(endsAt)} và thời gian di chuyển)`;
+                }).join(', ')}`,
+              );
+            }
+            const slots = plannedSlots.get(day.day) ?? [];
+            if (slots.some((slot) => proposedStart < slot.end && proposedEnd > slot.start)) {
+              scheduleConflicts.push(`${day.day} ${day.start_time}-${day.end_time} trùng một buổi học khác trong lộ trình`);
+            }
+            slots.push({ start: proposedStart, end: proposedEnd });
+            plannedSlots.set(day.day, slots);
+          }
+        }
+        if (scheduleConflicts.length === 0) break;
+        if (generationAttempt === 1) {
+          throw Object.assign(new Error('AI chưa tạo được lộ trình tránh các khung giờ đã bận. Vui lòng thử lại.'), { code: 'roadmap_schedule_conflict', status: 502 });
+        }
+        content = safeJson(await generate([
+          roadmapPrompt,
+          'Lộ trình trước bị từ chối vì các khung giờ sau bị trùng. Hãy tạo lại toàn bộ JSON và chọn giờ khác, không được lặp lại bất kỳ khung giờ xung đột nào:',
+          ...scheduleConflicts,
+          'Giữ nguyên cấu trúc JSON yêu cầu và kiểm tra mọi buổi học không trùng lớp đã xác nhận cũng như không trùng buổi khác trong lộ trình.',
+        ].join('\n\n')));
       }
       const { data: roadmap, error } = await supabase.from('study_roadmaps').insert({
         user_id: user.id, goal, content, based_on_stats: basedOnStats,

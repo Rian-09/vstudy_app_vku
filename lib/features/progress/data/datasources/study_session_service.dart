@@ -4,18 +4,27 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class StudySessionRecord {
-  const StudySessionRecord({required this.startedAt, required this.endedAt});
+import 'study_activity_sync_service.dart';
 
+class StudySessionRecord {
+  const StudySessionRecord({
+    required this.eventId,
+    required this.startedAt,
+    required this.endedAt,
+  });
+
+  final String eventId;
   final DateTime startedAt;
   final DateTime endedAt;
 
-  int get durationMinutes => endedAt.difference(startedAt).inMinutes.clamp(0, 24 * 60);
+  int get durationMinutes =>
+      endedAt.difference(startedAt).inMinutes.clamp(0, 24 * 60);
 
   Map<String, dynamic> toJson() => {
-        'startedAt': startedAt.toIso8601String(),
-        'endedAt': endedAt.toIso8601String(),
-      };
+    'startedAt': startedAt.toIso8601String(),
+    'endedAt': endedAt.toIso8601String(),
+    'eventId': eventId,
+  };
 
   static StudySessionRecord? fromJson(Map<String, dynamic> json) {
     final startedAt = DateTime.tryParse(json['startedAt'] as String? ?? '');
@@ -23,7 +32,13 @@ class StudySessionRecord {
     if (startedAt == null || endedAt == null || !endedAt.isAfter(startedAt)) {
       return null;
     }
-    return StudySessionRecord(startedAt: startedAt, endedAt: endedAt);
+    return StudySessionRecord(
+      eventId:
+          json['eventId'] as String? ??
+          StudyActivitySyncService.newClientEventId(),
+      startedAt: startedAt,
+      endedAt: endedAt,
+    );
   }
 }
 
@@ -41,7 +56,39 @@ class StudySessionService with WidgetsBindingObserver, ChangeNotifier {
   bool _isObservingLifecycle = false;
 
   bool get hasActiveSession => _startedAt != null;
-  List<StudySessionRecord> get records => List.unmodifiable(_records);
+  StudySessionRecord? get activeRecord {
+    final startedAt = _startedAt;
+    final userId = _userId;
+    final endedAt = DateTime.now();
+    if (startedAt == null || userId == null || !endedAt.isAfter(startedAt)) {
+      return null;
+    }
+    return StudySessionRecord(
+      eventId: 'active:$userId:${startedAt.microsecondsSinceEpoch}',
+      startedAt: startedAt,
+      endedAt: endedAt,
+    );
+  }
+
+  List<StudySessionRecord> get records {
+    final recordsById = <String, StudySessionRecord>{
+      for (final record in _records) record.eventId: record,
+    };
+    for (final row in StudyActivitySyncService.instance.foregroundSessions) {
+      final startedAt = DateTime.tryParse(row['started_at'] as String? ?? '');
+      final endedAt = DateTime.tryParse(row['ended_at'] as String? ?? '');
+      if (startedAt == null || endedAt == null || !endedAt.isAfter(startedAt)) {
+        continue;
+      }
+      final eventId = row['client_event_id'] as String;
+      recordsById[eventId] = StudySessionRecord(
+        eventId: eventId,
+        startedAt: startedAt.toLocal(),
+        endedAt: endedAt.toLocal(),
+      );
+    }
+    return List.unmodifiable(recordsById.values);
+  }
 
   Future<void> startForUser(String userId) async {
     if (_userId == userId && _startedAt != null) return;
@@ -54,10 +101,30 @@ class StudySessionService with WidgetsBindingObserver, ChangeNotifier {
       if (decoded is List) {
         _records = decoded
             .whereType<Map>()
-            .map((item) => StudySessionRecord.fromJson(Map<String, dynamic>.from(item)))
+            .map(
+              (item) =>
+                  StudySessionRecord.fromJson(Map<String, dynamic>.from(item)),
+            )
             .whereType<StudySessionRecord>()
             .toList(growable: false);
       }
+    }
+    final persisted = await preferences.setString(
+      _storageKey(userId),
+      jsonEncode(_records.map((record) => record.toJson()).toList()),
+    );
+    if (!persisted) {
+      throw StateError('Không thể tải dữ liệu thời gian sử dụng ứng dụng.');
+    }
+    for (final record in _records) {
+      if (StudyActivitySyncService.instance.hasStoredEvent(record.eventId)) {
+        continue;
+      }
+      await StudyActivitySyncService.instance.recordForegroundInterval(
+        eventId: record.eventId,
+        startedAt: record.startedAt,
+        endedAt: record.endedAt,
+      );
     }
     _startedAt = DateTime.now();
     _observeLifecycle();
@@ -76,7 +143,11 @@ class StudySessionService with WidgetsBindingObserver, ChangeNotifier {
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.hidden) {
-      unawaited(stop());
+      unawaited(
+        stop().catchError((Object error, StackTrace stackTrace) {
+          StudyActivitySyncService.instance.reportLocalError(error);
+        }),
+      );
     }
   }
 
@@ -89,11 +160,26 @@ class StudySessionService with WidgetsBindingObserver, ChangeNotifier {
     if (startedAt == null || userId == null) return;
     final endedAt = DateTime.now();
     if (endedAt.difference(startedAt).inSeconds < 1) return;
-    _records = [..._records, StudySessionRecord(startedAt: startedAt, endedAt: endedAt)];
+    final record = StudySessionRecord(
+      eventId: StudyActivitySyncService.newClientEventId(),
+      startedAt: startedAt,
+      endedAt: endedAt,
+    );
+    _records = [..._records, record];
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(
+    final persisted = await preferences.setString(
       _storageKey(userId),
       jsonEncode(_records.map((record) => record.toJson()).toList()),
+    );
+    if (!persisted) {
+      throw StateError(
+        'Không thể lưu thời gian sử dụng ứng dụng trên thiết bị.',
+      );
+    }
+    await StudyActivitySyncService.instance.recordForegroundInterval(
+      eventId: record.eventId,
+      startedAt: record.startedAt,
+      endedAt: record.endedAt,
     );
     notifyListeners();
   }
@@ -123,15 +209,18 @@ class StudySessionService with WidgetsBindingObserver, ChangeNotifier {
   }
 
   List<StudySessionRecord> recordsForDate(DateTime date) {
-    return _records.where((record) {
-      return record.startedAt.year == date.year &&
-          record.startedAt.month == date.month &&
-          record.startedAt.day == date.day;
-    }).toList(growable: false);
+    return records
+        .where((record) {
+          return record.startedAt.year == date.year &&
+              record.startedAt.month == date.month &&
+              record.startedAt.day == date.day;
+        })
+        .toList(growable: false);
   }
 
-  int minutesForDate(DateTime date) => recordsForDate(date)
-      .fold(0, (total, record) => total + record.durationMinutes) +
+  int minutesForDate(DateTime date) =>
+      recordsForDate(date)
+          .fold(0, (total, record) => total + record.durationMinutes) +
       activeMinutesForDate(date);
 
   int activeMinutesForDate(DateTime date) {

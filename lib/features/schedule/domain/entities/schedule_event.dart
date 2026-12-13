@@ -1,7 +1,8 @@
 enum ScheduleEventType { classSession, deadline, selfStudy, free }
 
 enum ScheduleEventFormat { inClass, selfStudy, online, free }
-enum ScheduleEventStatus { todo, inProgress, done }
+
+enum ScheduleEventStatus { todo, inProgress, done, cancelled }
 
 class ScheduleEvent {
   const ScheduleEvent({
@@ -63,3 +64,42 @@ class ScheduleEvent {
     status: status ?? this.status,
   );
 }
+
+List<ScheduleEvent> deduplicateScheduleEvents(Iterable<ScheduleEvent> events) {
+  final unique = <String, ScheduleEvent>{};
+  for (final event in events) {
+    final key = scheduleEventOccurrenceKey(event);
+    final existing = unique[key];
+    if (existing == null ||
+        _scheduleStatusPriority(event.status) >
+            _scheduleStatusPriority(existing.status)) {
+      unique[key] = event;
+    }
+  }
+  return List<ScheduleEvent>.unmodifiable(unique.values);
+}
+
+bool areSameScheduleEventOccurrence(
+  ScheduleEvent first,
+  ScheduleEvent second,
+) => scheduleEventOccurrenceKey(first) == scheduleEventOccurrenceKey(second);
+
+String scheduleEventOccurrenceKey(ScheduleEvent event) => [
+  event.type.name,
+  _normalizeScheduleField(event.title),
+  _normalizeScheduleField(event.subject),
+  event.startsAt.toIso8601String(),
+  event.endsAt.toIso8601String(),
+  _normalizeScheduleField(event.location),
+  _normalizeScheduleField(event.repeat),
+].join('|');
+
+int _scheduleStatusPriority(ScheduleEventStatus status) => switch (status) {
+  ScheduleEventStatus.todo => 3,
+  ScheduleEventStatus.inProgress => 4,
+  ScheduleEventStatus.done => 2,
+  ScheduleEventStatus.cancelled => 1,
+};
+
+String _normalizeScheduleField(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');

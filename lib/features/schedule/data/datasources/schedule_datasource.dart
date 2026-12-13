@@ -43,9 +43,7 @@ class LocalScheduleDataSource implements ScheduleDataSource {
     final event = _service.eventById(id);
     if (event == null) return;
     _service.updateEvent(
-      event.copyWith(
-        status: CalendarEventStatus.values.byName(status.name),
-      ),
+      event.copyWith(status: CalendarEventStatus.values.byName(status.name)),
     );
   }
 }
@@ -151,6 +149,10 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
         ? event.endsAt
         : event.startsAt;
     return {
+      if (RegExp(
+        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+      ).hasMatch(event.id))
+        'id': event.id,
       'owner_id': _ownerId,
       'title': event.title,
       'subject_name': event.subject,
@@ -181,6 +183,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
   ScheduleEventStatus _statusFromRow(String? value) => switch (value) {
     'in_progress' => ScheduleEventStatus.inProgress,
     'done' => ScheduleEventStatus.done,
+    'cancelled' || 'canceled' => ScheduleEventStatus.cancelled,
     _ => ScheduleEventStatus.todo,
   };
 }

@@ -12,8 +12,20 @@ class AskAiUseCase {
 
   final AiPlannerRepository _repository;
 
-  Future<Result<AiAnswer>> call(String question, {String? context}) {
-    return _repository.ask(question, context: context);
+  Future<Result<AiAnswer>> call(
+    String question, {
+    String? context,
+    String? chatId,
+    String? documentId,
+    void Function(String token)? onToken,
+  }) {
+    return _repository.ask(
+      question,
+      context: context,
+      chatId: chatId,
+      documentId: documentId,
+      onToken: onToken,
+    );
   }
 }
 
@@ -28,12 +40,14 @@ class AiSummaryUseCase {
     String? fileName,
     String? contentType,
     Uint8List? bytes,
+    String? extractedText,
   }) => _repository.summarize(
     title: title,
     documentId: documentId,
     fileName: fileName,
     contentType: contentType,
     bytes: bytes,
+    extractedText: extractedText,
   );
 }
 

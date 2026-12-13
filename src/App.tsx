@@ -38,6 +38,11 @@ const QuizManagementPage = lazy(() =>
     default: module.QuizManagementPage,
   })),
 );
+const UserQuizModerationPage = lazy(() =>
+  import('./features/quizzes/UserQuizModerationPage').then((module) => ({
+    default: module.UserQuizModerationPage,
+  })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -51,6 +56,7 @@ const queryClient = new QueryClient({
 const adminPages = [
   { path: '/', element: <DashboardPage /> },
   { path: '/quizzes', element: <QuizManagementPage /> },
+  { path: '/quizzes/review', element: <UserQuizModerationPage /> },
   { path: '/documents', element: <DocumentManagementPage /> },
   { path: '/catalog', element: <CatalogManagementPage /> },
   { path: '/users', element: <AccountManagementPage /> },

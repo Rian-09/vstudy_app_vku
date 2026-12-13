@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/auth/presentation/providers/auth_providers.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
@@ -8,12 +7,16 @@ import 'package:flutter_application_1/features/quiz/data/datasources/quiz_servic
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
 import 'package:flutter_application_1/features/schedule/presentation/providers/schedule_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'home_data.dart';
 import 'home_widgets.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onSetGoal, this.onStartQuiz});
+
+  final VoidCallback? onSetGoal;
+  final VoidCallback? onStartQuiz;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -79,38 +82,62 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                   const SizedBox(height: 31),
                   StudyProgressCard(
-                    completedMinutes: stats.dayForDate(DateTime.now()).minutes,
+                    completedMinutes: stats.studyMinutesForDate(DateTime.now()),
                     goalMinutes: stats.dailyGoalMinutes,
-                    quizAverage: stats.averageQuizScore,
                     hasGoal: stats.hasDailyGoal,
-                    onQuizTap: () => stats.hasDailyGoal
-                        ? _showMessage(context, 'Quiz sẽ sớm khả dụng.')
-                        : Navigator.of(context).pushNamed('/goals-streak'),
+                    onQuizTap: stats.hasDailyGoal
+                        ? (widget.onStartQuiz ?? () {})
+                        : (widget.onSetGoal ?? () {}),
                   ),
+                  if (stats.hasPendingSync) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Một số dữ liệu học tập đang chờ đồng bộ.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xFF554336)),
+                    ),
+                  ],
+                  if (stats.remoteDataError != null ||
+                      stats.goalLoadError != null ||
+                      stats.syncError != null) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Không thể tải hoặc đồng bộ dữ liệu học tập. Kiểm tra kết nối rồi thử lại.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  ],
                   const SizedBox(height: 50),
                   QuickAccessList(
                     items: _quickAccessItems(),
-                    onItemTap: (item) => _showMessage(context, item.title),
+                    onItemTap: _openQuickAccessItem,
                   ),
                   const SizedBox(height: 21),
                   const AiSuggestionBanner(),
                   const SizedBox(height: 30),
                   WeeklyChart(
-                    values: stats.weekDays
+                    values: stats.activityWeekDays
                         .map((day) => day.minutes / 60)
                         .toList(growable: false),
-                    onDetailsTap: () =>
-                        _showMessage(context, 'Chi tiết tuần sẽ sớm khả dụng.'),
+                    onDetailsTap: () => Navigator.of(context).pushNamed<void>(
+                      '/activity-duration',
+                      arguments: DateTime.now(),
+                    ),
                   ),
                   const SizedBox(height: 26),
                   UpcomingDeadlines(
                     items: _upcomingItems(
                       scheduleState.valueOrNull ?? const [],
                     ),
-                    onSeeAllTap: () => _showMessage(
+                    onSeeAllTap: () => Navigator.of(
                       context,
-                      'Danh sách đầy đủ sẽ sớm khả dụng.',
-                    ),
+                      rootNavigator: true,
+                    ).pushNamed<void>('/calendar'),
+                    emptyMessage: scheduleState.isLoading
+                        ? 'Đang tải lịch của bạn…'
+                        : scheduleState.hasError
+                        ? 'Không tải được lịch. Vui lòng thử lại.'
+                        : 'Chưa có lịch sắp đến.',
                   ),
                 ],
               ),
@@ -142,38 +169,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ? 0
               : answered / activeExam.questions.length,
           illustrationAsset: 'assets/images/home/quick_quiz_illustration.png',
+          examId: activeExam.id,
+          updatedAt: quiz.resumeUpdatedAt ?? quiz.startedAt ?? DateTime.now(),
         ),
       );
     }
-    final inProgressDocument = documents.continueReadingDocuments.isEmpty
+    items.addAll(
+      documents.continueReadingDocuments
+          .map(_documentItem)
+          .where(
+            (item) => !items.any(
+              (existing) => existing.documentId == item.documentId,
+            ),
+          ),
+    );
+    if (items.isNotEmpty) return selectRecentQuickAccessItems(items);
+
+    final recentDocuments = documents.recentlyReadDocuments;
+    final recentResults = QuizService.recentResults;
+    final recentQuiz = recentResults.isEmpty
         ? null
-        : documents.continueReadingDocuments.first;
-    if (inProgressDocument != null) {
-      items.add(_documentItem(inProgressDocument));
-    }
-    if (items.isEmpty && QuizService.exams.isNotEmpty) {
-      final exam = QuizService.exams.firstWhere(
-        (candidate) => !candidate.isCompleted,
-        orElse: () => QuizService.exams.first,
-      );
-      final subject = quiz.subjectById(exam.subjectId);
-      items.add(
+        : recentResults.reduce(
+            (a, b) => a.completedAt.isAfter(b.completedAt) ? a : b,
+          );
+    final latestDocument = recentDocuments.isEmpty
+        ? null
+        : recentDocuments.first;
+    final latestDocumentAt = latestDocument == null
+        ? null
+        : _parseDocumentDate(latestDocument.updatedAt);
+    if (recentQuiz != null &&
+        (latestDocumentAt == null ||
+            recentQuiz.completedAt.isAfter(latestDocumentAt))) {
+      final exam = quiz.examById(recentQuiz.examId);
+      return [
         QuickAccessItem(
           category: 'Quiz',
-          title: subject?.name ?? exam.title,
-          detail: '${exam.chapterTitle} · ${exam.questions.length} câu mới',
+          title: exam?.title ?? 'Bài quiz đã làm',
+          detail: 'Đã hoàn thành · ${recentQuiz.score.round()}%',
           categoryColor: const Color(0xFFFFE062),
           categoryTextColor: const Color(0xFF340D6E),
           progressColor: const Color(0xFFF4D87F),
-          progress: 0,
+          progress: 1,
           illustrationAsset: 'assets/images/home/quick_quiz_illustration.png',
+          examId: recentQuiz.examId,
+          quizResult: recentQuiz,
+          updatedAt: recentQuiz.completedAt,
         ),
-      );
+      ];
     }
-    if (items.isEmpty && documents.documents.isNotEmpty) {
-      items.add(_documentItem(documents.documents.first));
+    if (recentDocuments.isNotEmpty) {
+      return selectRecentQuickAccessItems(recentDocuments.map(_documentItem));
     }
-    return items;
+
+    return [
+      for (final StudyDocument document in popularHomeDocuments(
+        documents.documents,
+      ))
+        _documentRecommendation(document),
+    ];
   }
 
   QuickAccessItem _documentItem(StudyDocument document) => QuickAccessItem(
@@ -185,22 +239,58 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     progressColor: const Color(0xFF9EB3E6),
     progress: document.progress,
     illustrationAsset: 'assets/images/home/quick_document_illustration.png',
+    documentId: document.id,
+    updatedAt: document.lastReadAt ?? _parseDocumentDate(document.updatedAt),
   );
+
+  QuickAccessItem _documentRecommendation(StudyDocument document) =>
+      _documentItem(document).copyWithRecommendation();
+
+  void _openQuickAccessItem(QuickAccessItem item) {
+    if (item.quizResult != null) {
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).pushNamed<void>('/quiz/result', arguments: item.quizResult);
+      return;
+    }
+    if (item.category == 'Tài liệu' && item.documentId != null) {
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).pushNamed<void>('/documents/viewer', arguments: item.documentId);
+      return;
+    }
+    if (item.category == 'Quiz') {
+      if (item.examId != null) {
+        Navigator.of(
+          context,
+          rootNavigator: true,
+        ).pushNamed<void>('/quiz/play', arguments: item.examId);
+      } else {
+        widget.onStartQuiz?.call();
+      }
+      return;
+    }
+    _showMessage(context, item.title);
+  }
+
+  DateTime? _parseDocumentDate(String value) {
+    final parts = value.split('/');
+    if (parts.length != 3) return null;
+    final day = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final year = int.tryParse(parts[2]);
+    if (day == null || month == null || year == null) return null;
+    return DateTime(year, month, day);
+  }
 
   List<DeadlineItem> _upcomingItems(List<CalendarEvent> events) {
     final now = DateTime.now();
-    final upcoming =
-        events
-            .where(
-              (event) =>
-                  event.endsAt.isAfter(now) &&
-                  event.status != CalendarEventStatus.done,
-            )
-            .toList()
-          ..sort((first, second) => first.startsAt.compareTo(second.startsAt));
-    return upcoming
-        .take(3)
-        .map((event) {
+    final upcoming = selectHomeUpcomingEvents(events, now: now);
+    return <DeadlineItem>[
+      for (final CalendarEvent event in upcoming)
+        (() {
           final remaining = event.startsAt.difference(now);
           final hours = remaining.inHours;
           final today = DateTime(now.year, now.month, now.day);
@@ -234,8 +324,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ? const Color(0xFFCF0909)
                 : const Color(0xB31F2A44),
           );
-        })
-        .toList(growable: false);
+        })(),
+    ];
   }
 
   Future<void> _openProfile() async {

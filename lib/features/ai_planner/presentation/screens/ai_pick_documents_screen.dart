@@ -1,12 +1,14 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
 import 'package:flutter_application_1/features/ai_planner/presentation/widgets/ai_widgets.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AiPickDocumentsScreen extends StatefulWidget {
   const AiPickDocumentsScreen({super.key});
@@ -21,6 +23,7 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
   String _source = 'Tất cả';
   final _selected = <String>{};
   final _uploadedDocuments = <StudyDocument>[];
+  final _uploadedFileBytes = <String, Uint8List>{};
   bool _isLoadingDocuments = true;
   String? _documentsError;
 
@@ -61,51 +64,65 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
   }
 
   Future<void> _pickDocuments() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['pdf', 'docx', 'ppt', 'pptx'],
-    );
+    final files = await FilePicker.pickFiles(type: FileType.any);
     if (files.isEmpty || !mounted) return;
-    final imported = files
-        .where((file) => file.path != null)
-        .map((file) {
-          final extension = file.extension?.toUpperCase() ?? 'FILE';
-          final fileSize = file.lengthSync() ?? 0;
-          return StudyDocument(
-            id: 'local-${file.path.hashCode}',
-            title: file.name,
-            subject: 'Tài liệu từ thiết bị',
-            author: 'Bạn',
-            type: extension,
-            size: fileSize < 1024 * 1024
-                ? '${(fileSize / 1024).ceil()}KB'
-                : '${(fileSize / (1024 * 1024)).toStringAsFixed(1)}MB',
-            pages: 0,
-            thumbnail: 'assets/images/documents/slide_history.png',
-            isDownloaded: true,
-            isSaved: false,
-            progress: 0,
-            category: DocumentCategory.course,
-            downloads: 0,
-            updatedAt: '',
-            filePath: file.path,
+    final imported = <(StudyDocument, Uint8List)>[];
+    for (final file in files) {
+      try {
+        final fileSize = await file.length();
+        if (fileSize == null || fileSize == 0) continue;
+        if (fileSize > 15 * 1024 * 1024) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${file.name} vượt quá giới hạn 15 MB.')),
           );
-        })
-        .toList(growable: false);
+          continue;
+        }
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) continue;
+        final id =
+            'local-${DateTime.now().microsecondsSinceEpoch}-${file.name.hashCode}';
+        final doc = StudyDocument(
+          id: id,
+          title: file.name,
+          subject: 'Tài liệu từ thiết bị',
+          author: 'Bạn',
+          type: file.extension?.toUpperCase() ?? 'FILE',
+          size: fileSize < 1024 * 1024
+              ? '${(fileSize / 1024).ceil()}KB'
+              : '${(fileSize / (1024 * 1024)).toStringAsFixed(1)}MB',
+          pages: 0,
+          thumbnail: 'assets/images/documents/slide_history.png',
+          isDownloaded: true,
+          isSaved: false,
+          progress: 0,
+          category: DocumentCategory.course,
+          downloads: 0,
+          updatedAt: '',
+          filePath: file.path,
+        );
+        imported.add((doc, bytes));
+      } on Object {
+        // Ignore a file the platform could not read; report below if none work.
+      }
+    }
     if (imported.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không đọc được đường dẫn tệp đã chọn.')),
+        const SnackBar(
+          content: Text('Không đọc được tệp đã chọn. Hãy thử tệp khác.'),
+        ),
       );
       return;
     }
     setState(() {
-      for (final doc in imported) {
+      for (final (doc, bytes) in imported) {
         if (!_uploadedDocuments.any((item) => item.id == doc.id)) {
           _uploadedDocuments.add(doc);
+          _uploadedFileBytes[doc.id] = bytes;
         }
       }
       _source = 'Từ thiết bị';
-      _selected.addAll(imported.map((doc) => doc.id));
+      _selected.addAll(imported.map((item) => item.$1.id));
     });
   }
 
@@ -121,26 +138,112 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
 
     AiSummaryRequest request;
     if (selected.id.startsWith('local-')) {
-      if (selected.type.toLowerCase() != 'pdf' || selected.filePath == null) {
+      final bytes = _uploadedFileBytes[selected.id];
+      if (bytes == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Tóm tắt tệp tải trực tiếp hiện hỗ trợ PDF. Tài liệu DOCX/PPTX cần được lưu vào kho và trích xuất văn bản trước.',
+              'Không còn dữ liệu tệp trong phiên này. Hãy chọn lại tệp từ thiết bị.',
             ),
           ),
         );
         return;
       }
       try {
-        final bytes = await File(selected.filePath!).readAsBytes();
         if (bytes.length > 15 * 1024 * 1024) {
           throw const FormatException('Tệp vượt giới hạn 15 MB.');
+        }
+        final extension = selected.title.split('.').last.toLowerCase();
+        const textExtensions = {
+          'txt',
+          'md',
+          'markdown',
+          'csv',
+          'tsv',
+          'json',
+          'html',
+          'htm',
+          'xml',
+          'yaml',
+          'yml',
+          'log',
+          'sql',
+          'java',
+          'dart',
+          'py',
+          'js',
+          'ts',
+          'css',
+          'c',
+          'cpp',
+          'h',
+          'cs',
+        };
+        var extractedText = textExtensions.contains(extension)
+            ? utf8.decode(bytes, allowMalformed: true).trim()
+            : null;
+        if ((extension == 'docx' || extension == 'pptx') &&
+            extractedText == null) {
+          final archive = ZipDecoder().decodeBytes(bytes);
+          final parts =
+              archive.files
+                  .where(
+                    (entry) =>
+                        entry.isFile &&
+                        (extension == 'docx'
+                            ? entry.name == 'word/document.xml'
+                            : entry.name.startsWith('ppt/slides/slide') &&
+                                  entry.name.endsWith('.xml')),
+                  )
+                  .toList()
+                ..sort((a, b) => a.name.compareTo(b.name));
+          extractedText = parts
+              .map(
+                (entry) => utf8.decode(
+                  entry.content as List<int>,
+                  allowMalformed: true,
+                ),
+              )
+              .expand(
+                (xml) => RegExp(
+                  r'<(?:w:t|a:t)[^>]*>(.*?)</(?:w:t|a:t)>',
+                  dotAll: true,
+                ).allMatches(xml).map((match) => match.group(1) ?? ''),
+              )
+              .join(' ')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+        }
+        final mimeType = switch (extension) {
+          'pdf' => 'application/pdf',
+          'png' => 'image/png',
+          'jpg' || 'jpeg' => 'image/jpeg',
+          'webp' => 'image/webp',
+          'gif' => 'image/gif',
+          _ => 'application/octet-stream',
+        };
+        if (extractedText != null) {
+          extractedText = extractedText.trim();
+          if (extractedText.isEmpty) {
+            throw const FormatException('Tệp không có văn bản để tóm tắt.');
+          }
+          if (extractedText.length > 100000) {
+            extractedText = extractedText.substring(0, 100000);
+          }
+        }
+        if (extractedText == null &&
+            !mimeType.startsWith('image/') &&
+            extension != 'pdf') {
+          throw const FormatException(
+            'Chưa đọc được định dạng này. Hãy chọn PDF, DOCX/PPTX, ảnh hoặc tệp văn bản. Tệp DOC/PPT cũ cần chuyển sang định dạng mới.',
+          );
         }
         request = AiSummaryRequest(
           title: selected.title,
           fileName: selected.title,
-          contentType: 'application/pdf',
-          bytes: bytes,
+          contentType: mimeType,
+          bytes: extractedText == null ? bytes : null,
+          extractedText: extractedText,
         );
       } catch (error) {
         if (!mounted) return;
@@ -163,16 +266,19 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
   Widget build(BuildContext context) {
     final repository = DocumentRepository.instance;
     final allDocs = switch (_source) {
-      'Đã lưu' => repository.savedOrDownloaded,
+      'Đã lưu' => repository.savedDocuments,
       'Từ thiết bị' => _uploadedDocuments,
-      _ => repository.documents,
+      _ => repository.documents.where((doc) => doc.isAvailable).toList(),
     };
     final subjects = allDocs.map((doc) => doc.subject).toSet().toList();
     final docs = allDocs.where((doc) {
       final matchesQuery = '${doc.title} ${doc.subject}'.toLowerCase().contains(
         _query.toLowerCase(),
       );
-      final matchesCategory = _category == 'Tất cả' || doc.subject == _category;
+      final matchesCategory =
+          _category == 'Tất cả' ||
+          _category == 'Tất cả môn' ||
+          doc.subject == _category;
       return matchesQuery && matchesCategory;
     }).toList();
 
@@ -227,7 +333,7 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
               ),
             ),
             SizedBox(
-              height: 51,
+              height: 43,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(22, 8, 22, 0),
                 scrollDirection: Axis.horizontal,
@@ -235,10 +341,21 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
                   _categoryChip('Tất cả'),
                   _categoryChip('Đã lưu'),
                   _categoryChip('Từ thiết bị'),
-                  for (final subject in subjects) _categoryChip(subject),
                 ],
               ),
             ),
+            if (_source != 'Từ thiết bị' && subjects.isNotEmpty)
+              SizedBox(
+                height: 43,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 0),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _categoryChip('Tất cả môn'),
+                    for (final subject in subjects) _categoryChip(subject),
+                  ],
+                ),
+              ),
             const Padding(
               padding: EdgeInsets.fromLTRB(24, 4, 24, 11),
               child: Align(
@@ -325,7 +442,7 @@ class _AiPickDocumentsScreenState extends State<AiPickDocumentsScreen> {
                     child: TextButton(
                       onPressed: _pickDocuments,
                       child: const Text(
-                        '+ Chọn tài liệu từ thiết bị (PDF, DOCX, PPTX)',
+                        '+ Chọn tệp từ thiết bị (tối đa 15 MB)',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 11,

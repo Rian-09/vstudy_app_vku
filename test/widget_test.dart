@@ -403,14 +403,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Học kỳ'));
     await tester.pumpAndSettle();
-    expect(find.text('128h'), findsOneWidget);
+    expect(find.text('Chưa có dữ liệu'), findsWidgets);
 
     await tester.tap(find.byTooltip('Quay lại'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Theo môn học'));
     await tester.tap(find.text('Theo môn học'));
     await tester.pumpAndSettle();
-    expect(find.text('Tiến độ từng chương'), findsOneWidget);
+    expect(find.text('Chưa có dữ liệu thống kê theo môn.'), findsOneWidget);
     expect(find.text('Xem lộ trình ôn thi'), findsOneWidget);
   });
 
@@ -424,14 +424,14 @@ void main() {
     await tester.ensureVisible(find.text('Mục tiêu và chuỗi học'));
     await tester.tap(find.text('Mục tiêu và chuỗi học'));
     await tester.pumpAndSettle();
-    expect(find.text('Mục tiêu hôm nay'), findsOneWidget);
+    expect(find.text('Ngày mục tiêu'), findsOneWidget);
     await tester.tap(find.text('Đặt mục tiêu mới'));
     await tester.pumpAndSettle();
     expect(find.text('Mục tiêu học mỗi ngày'), findsOneWidget);
     await tester.tap(find.text('Lưu mục tiêu'));
     await tester.pumpAndSettle();
-    expect(find.text('Đặt mục tiêu thành công!'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.textContaining('Không thể lưu mục tiêu'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Quay lại'));

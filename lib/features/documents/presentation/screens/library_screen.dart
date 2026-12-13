@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+﻿import 'dart:async';
+
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
@@ -6,10 +7,10 @@ import 'package:flutter_application_1/features/documents/presentation/providers/
 import 'package:flutter_application_1/features/documents/presentation/widgets/document_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _libraryGold = Color(0xFFDFA841);
 const _libraryNavy = Color(0xFF1F2A44);
-const _libraryCream = Color(0xFFF6EBC4);
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -19,203 +20,265 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
-  static const _folders = [
-    'Môn đại cương',
-    'Chuyên ngành CNTT',
-    'Ôn thi cấp tốc',
-  ];
+  final _searchController = TextEditingController();
+  String _query = '';
+  int _selectedCategory = 0;
+  int _selectedSubject = 0;
+  int _selectedLibraryFilter = 0;
 
-  int _selectedFolder = 0;
-  bool _showAiHint = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final repository = ref.read(documentRepositoryProvider);
+      if (repository.documents.isEmpty && !repository.isLoading) {
+        unawaited(repository.hydrateFromSupabase().catchError((_) {}));
+      }
+    });
+  }
+
+  DocumentCategory get _category =>
+      _selectedCategory == 0 ? DocumentCategory.course : DocumentCategory.exam;
+
+  List<String> _subjects(List<StudyDocument> documents) {
+    final names =
+        documents
+            .where((document) => document.category == _category)
+            .map((document) => document.subject)
+            .toSet()
+            .toList()
+          ..sort();
+    return ['Tất cả môn học', ...names];
+  }
+
+  List<StudyDocument> _filteredDocuments(List<StudyDocument> documents) {
+    final subjects = _subjects(documents);
+    final selectedSubject = _selectedSubject == 0
+        ? null
+        : subjects[_selectedSubject];
+    return documents
+        .where((document) {
+          if (document.category != _category) return false;
+          if (selectedSubject != null && document.subject != selectedSubject) {
+            return false;
+          }
+          if (_query.isNotEmpty &&
+              !document.title.toLowerCase().contains(_query.toLowerCase())) {
+            return false;
+          }
+          if (_selectedLibraryFilter == 1 && !document.isSaved) return false;
+          if (_selectedLibraryFilter == 2 && !document.isDownloaded) {
+            return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
+  }
 
   void _openDocument(StudyDocument document) {
-    Navigator.of(context)
-        .pushNamed<void>('/documents/viewer', arguments: document.id);
+    Navigator.of(context).pushNamed<void>(
+      '/documents/viewer/${Uri.encodeComponent(document.id)}',
+      arguments: document.id,
+    );
+  }
+
+  void _selectLibraryFilter(int index) {
+    setState(() {
+      _selectedLibraryFilter = _selectedLibraryFilter == index ? 0 : index;
+      _selectedSubject = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final repository = ref.read(documentRepositoryProvider);
-    final documentUseCases = ref.read(documentUseCasesProvider);
-    return AuthBackground(
-      child: SafeArea(
-        child: AnimatedBuilder(
-          animation: repository,
-          builder: (context, _) => Builder(
-            builder: (context) {
-              final savedDocuments = repository.savedOrDownloaded;
-              final continueReading = repository.continueReadingDocuments;
-              final popularDocuments = repository.documents.take(2).toList();
-              final filteredDocuments = _selectedFolder == 0
-                  ? savedDocuments
-                  : savedDocuments.where((document) {
-                      if (_selectedFolder == 1) {
-                        return document.category == DocumentCategory.course;
-                      }
-                      return document.category == DocumentCategory.exam;
-                    }).toList();
-              return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(13, 6, 13, 22),
-                child: Column(
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: AuthBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 6, 13, 12),
+            child: AnimatedBuilder(
+              animation: repository,
+              builder: (context, _) {
+                final documents = repository.savedOrDownloaded;
+                final subjects = _subjects(documents);
+                final filteredDocuments = _filteredDocuments(documents);
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _LibraryHeader(
                       onBack: () => Navigator.of(context).maybePop(),
                     ),
-                    const SizedBox(height: 13),
-                    const _LibrarySummaryCard(),
-                    const SizedBox(height: 12),
-                    if (_showAiHint) ...[
-                      AiHintBanner(
-                        onDismiss: () => setState(() => _showAiHint = false),
-                      ),
-                      const SizedBox(height: 13),
-                    ],
-                    if (continueReading.isNotEmpty) ...[
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Đang đọc dở',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AuthColors.navy,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 7),
-                      for (
-                        var index = 0;
-                        index < continueReading.length;
-                        index++
-                      ) ...[
-                        if (index > 0) const SizedBox(height: 9),
-                        DownloadProgressTile(
-                          document: continueReading[index],
-                          onOpen: () => _openDocument(continueReading[index]),
-                          onContinue: () =>
-                              _openDocument(continueReading[index]),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                    ],
+                    const SizedBox(height: 11),
+                    DocSearchBar(
+                      key: const Key('library_search'),
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _query = value.trim()),
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
-                        const Text(
-                          '▱  Thư mục:',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF786149),
+                        Expanded(
+                          child: _CategoryButton(
+                            key: const Key('library_category_course'),
+                            label: 'Tài liệu môn học',
+                            selected: _selectedCategory == 0,
+                            onTap: () => setState(() {
+                              _selectedCategory = 0;
+                              _selectedSubject = 0;
+                            }),
                           ),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: SizedBox(
-                            height: 29,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: _folders.length,
-                              separatorBuilder: (context, index) =>
-                                  const SizedBox(width: 5),
-                              itemBuilder: (context, index) {
-                                final selected = index == _selectedFolder;
-                                return Material(
-                                  color: selected
-                                      ? Colors.white
-                                      : const Color(0xB3FFFFFF),
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: InkWell(
-                                    onTap: () =>
-                                        setState(() => _selectedFolder = index),
-                                    borderRadius: BorderRadius.circular(20),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                      child: Text(
-                                        _folders[index],
-                                        style: TextStyle(
-                                          fontFamily: 'Inter',
-                                          fontSize: 9,
-                                          fontWeight: selected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: selected
-                                              ? const Color(0xFFB45309)
-                                              : const Color(0xFF64748B),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
+                          child: _CategoryButton(
+                            key: const Key('library_category_exam'),
+                            label: 'Tài liệu ôn thi & Đề',
+                            selected: _selectedCategory == 1,
+                            onTap: () => setState(() {
+                              _selectedCategory = 1;
+                              _selectedSubject = 0;
+                            }),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 9),
                     SizedBox(
-                      height: 202,
+                      height: 36,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
-                        itemCount: popularDocuments.length,
+                        itemCount: subjects.length,
                         separatorBuilder: (context, index) =>
-                            const SizedBox(width: 12),
-                        itemBuilder: (context, index) {
-                          final document = popularDocuments[index];
-                          return DocCard(
-                            document: document,
-                            onOpen: () => _openDocument(document),
-                            onDownload: () => _openDocument(document),
-                            onToggleSaved: () =>
-                                documentUseCases.toggleSaved(document.id),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Đang xem',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF786149),
+                            const SizedBox(width: 6),
+                        itemBuilder: (context, index) => _SubjectButton(
+                          key: Key('library_subject_$index'),
+                          label: subjects[index],
+                          selected: _selectedSubject == index,
+                          onTap: () => setState(() => _selectedSubject = index),
                         ),
                       ),
                     ),
                     const SizedBox(height: 7),
-                    if (filteredDocuments.isEmpty)
-                      const _LibraryEmptyState()
-                    else
-                      for (
-                        var index = 0;
-                        index < filteredDocuments.length;
-                        index++
-                      ) ...[
-                        if (index > 0) const SizedBox(height: 9),
-                        DownloadProgressTile(
-                          document: filteredDocuments[index],
-                          onOpen: () => _openDocument(filteredDocuments[index]),
-                          onContinue: () =>
-                              _openDocument(filteredDocuments[index]),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        _LibraryFilterChip(
+                          key: const Key('library_filter_favorites'),
+                          label: 'Yêu thích',
+                          selected: _selectedLibraryFilter == 1,
+                          onTap: () => _selectLibraryFilter(1),
+                        ),
+                        _LibraryFilterChip(
+                          key: const Key('library_filter_downloads'),
+                          label: 'Đã tải',
+                          selected: _selectedLibraryFilter == 2,
+                          onTap: () => _selectLibraryFilter(2),
                         ),
                       ],
+                    ),
+                    if (repository.loadError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                documents.isEmpty
+                                    ? 'Chưa tải được tài liệu từ Supabase. Kiểm tra kết nối rồi thử lại.'
+                                    : 'Danh sách đã tải nhưng chưa lấy đủ tiến độ/yêu thích. Hãy thử tải lại.',
+                                style: TextStyle(color: Colors.redAccent),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => unawaited(
+                                repository.hydrateFromSupabase().catchError(
+                                  (_) {},
+                                ),
+                              ),
+                              child: const Text('Thử lại'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: repository.isLoading && documents.isEmpty
+                          ? const Center(child: CircularProgressIndicator())
+                          : filteredDocuments.isEmpty
+                          ? Center(
+                              child: Text(
+                                _emptyMessage(documents.isEmpty),
+                                textAlign: TextAlign.center,
+                                style: AuthTextStyles.caption,
+                              ),
+                            )
+                          : ListView.separated(
+                              key: const Key('library_browse_list'),
+                              itemCount: filteredDocuments.length,
+                              separatorBuilder: (context, index) =>
+                                  const SizedBox(height: 9),
+                              itemBuilder: (context, index) {
+                                final document = filteredDocuments[index];
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    DocListTile(
+                                      document: document,
+                                      onOpen: () => _openDocument(document),
+                                      onDownload: () => _openDocument(document),
+                                      onToggleSaved: () =>
+                                          repository.toggleSaved(document.id),
+                                    ),
+                                    if (document.progress > 0) ...[
+                                      const SizedBox(height: 3),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                        child: Text(
+                                          'Đã đọc ${(document.progress * 100).round()}%',
+                                          style: const TextStyle(
+                                            fontSize: 9,
+                                            color: AuthColors.grayBlue,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                    ),
                   ],
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
     );
+  }
+
+  String _emptyMessage(bool noDocumentsInLibrary) {
+    if (_selectedLibraryFilter == 1) {
+      return 'Chưa có tài liệu yêu thích. Hãy bấm biểu tượng đánh dấu trên tài liệu.';
+    }
+    if (_selectedLibraryFilter == 2) {
+      return 'Bạn chưa tải tài liệu nào về thiết bị.';
+    }
+    return noDocumentsInLibrary
+        ? 'Chưa có tài liệu trong thư viện'
+        : 'Không tìm thấy tài liệu phù hợp';
   }
 }
 
@@ -248,11 +311,10 @@ class _LibraryHeader extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                'Thư viện đã lưu',
+                'Thư viện tài liệu',
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 14,
-                  height: 18 / 14,
                   fontWeight: FontWeight.w700,
                   color: AuthColors.navy,
                 ),
@@ -268,225 +330,117 @@ class _LibraryHeader extends StatelessWidget {
               ),
             ],
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-              onPressed: onBack,
-              tooltip: 'Tài liệu đã lưu',
-              icon: SvgPicture.asset(
-                'assets/images/documents/library_bookmarks.svg',
-                width: 20,
-                height: 20,
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _LibrarySummaryCard extends StatelessWidget {
-  const _LibrarySummaryCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 222,
-      padding: const EdgeInsets.fromLTRB(21, 25, 16, 13),
-      decoration: BoxDecoration(
-        color: _libraryNavy,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x558A9AB8),
-            offset: Offset(0, 4),
-            blurRadius: 4,
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Hôm nay ôn gì nào?',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 5),
-              const Text(
-                'Bộ tập ôn các môn Đại cương chuẩn VKU',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 10,
-                  color: _libraryGold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              const _LibrarySummaryStats(),
-              const Spacer(),
-              SizedBox(
-                width: double.infinity,
-                height: 36,
-                child: FilledButton.icon(
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Tải offline sẽ sớm khả dụng.'),
-                    ),
-                  ),
-                  icon: SvgPicture.asset(
-                    'assets/images/documents/success_offline.svg',
-                    width: 14,
-                    height: 14,
-                  ),
-                  label: const Text('Tải toàn bộ học Offline'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFF5A623),
-                    foregroundColor: Colors.white,
-                    shape: const StadiumBorder(),
-                    textStyle: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Positioned(
-            right: 3,
-            top: 0,
-            child: SvgPicture.asset(
-              'assets/images/documents/library_sparkle.svg',
-              width: 37,
-              height: 37,
-            ),
-          ),
-          Positioned(
-            right: 0,
-            bottom: 1,
-            child: IconButton(
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Chia sẻ thư viện sẽ sớm khả dụng.'),
-                ),
-              ),
-              tooltip: 'Chia sẻ thư viện',
-              icon: SvgPicture.asset(
-                'assets/images/documents/viewer_share.svg',
-                width: 15,
-                height: 15,
-                colorFilter: const ColorFilter.mode(
-                  Colors.white,
-                  BlendMode.srcIn,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LibrarySummaryStats extends StatelessWidget {
-  const _LibrarySummaryStats();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 45,
-      decoration: BoxDecoration(
-        color: const Color(0x80D9D9D9),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Row(
-        children: [
-          Expanded(
-            child: _SummaryStat(
-              value: '14',
-              label: 'Đề thi',
-              color: _libraryGold,
-            ),
-          ),
-          Expanded(
-            child: _SummaryStat(
-              value: '8',
-              label: 'Giáo trình',
-              color: Colors.white,
-            ),
-          ),
-          Expanded(
-            child: _SummaryStat(
-              value: '10',
-              label: 'Slide&Tóm tắt',
-              color: _libraryCream,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SummaryStat extends StatelessWidget {
-  const _SummaryStat({
-    required this.value,
+class _CategoryButton extends StatelessWidget {
+  const _CategoryButton({
+    super.key,
     required this.label,
-    required this.color,
+    required this.selected,
+    required this.onTap,
   });
 
-  final String value;
   final String label;
-  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
-            height: 16 / 13,
-            fontWeight: FontWeight.w700,
-            color: color,
+    return Material(
+      color: selected ? Colors.white : const Color(0xB3FFFFFF),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          height: 36,
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 9,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? _libraryNavy : const Color(0xFF64748B),
+              ),
+            ),
           ),
         ),
-        Text(
-          label,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 8,
-            height: 11 / 8,
-            color: Color(0xB3FFFFFF),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-class _LibraryEmptyState extends StatelessWidget {
-  const _LibraryEmptyState();
+class _SubjectButton extends StatelessWidget {
+  const _SubjectButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 28),
-      child: Center(
-        child: Text(
-          'Chưa có tài liệu trong thư mục này',
-          style: AuthTextStyles.caption,
+    return Material(
+      color: selected ? _libraryGold : Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Center(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 10, color: _libraryNavy),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryFilterChip extends StatelessWidget {
+  const _LibraryFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? _libraryGold : Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: _libraryNavy,
+            ),
+          ),
         ),
       ),
     );

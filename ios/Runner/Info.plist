@@ -26,6 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Ứng dụng cần máy ảnh để chụp thời khóa biểu và tạo lịch học.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ứng dụng dùng microphone để nhập deadline bằng giọng nói.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Ứng dụng chuyển lời nhắc bằng tiếng nói thành deadline để bạn kiểm tra trước khi lưu.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ứng dụng cần truy cập ảnh để nhận diện thời khóa biểu bạn chọn.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../features/documents/data/models/document.dart';
+import '../../../../features/quiz/data/models/quiz_models.dart';
+import '../../../../features/schedule/data/models/calendar_event.dart';
+
 class QuickAccessItem {
   const QuickAccessItem({
     required this.category,
@@ -10,6 +14,11 @@ class QuickAccessItem {
     required this.progressColor,
     required this.progress,
     this.illustrationAsset,
+    this.documentId,
+    this.examId,
+    this.quizResult,
+    this.updatedAt,
+    this.isRecommendation = false,
   });
 
   final String category;
@@ -20,6 +29,46 @@ class QuickAccessItem {
   final Color progressColor;
   final double progress;
   final String? illustrationAsset;
+  final String? documentId;
+  final String? examId;
+  final QuizResult? quizResult;
+  final DateTime? updatedAt;
+  final bool isRecommendation;
+
+  QuickAccessItem copyWithRecommendation() => QuickAccessItem(
+    category: category,
+    title: title,
+    detail: 'Tài liệu phổ biến · $detail',
+    categoryColor: categoryColor,
+    categoryTextColor: categoryTextColor,
+    progressColor: progressColor,
+    progress: 0,
+    illustrationAsset: illustrationAsset,
+    documentId: documentId,
+    examId: examId,
+    quizResult: quizResult,
+    updatedAt: updatedAt,
+    isRecommendation: true,
+  );
+}
+
+List<QuickAccessItem> selectRecentQuickAccessItems(
+  Iterable<QuickAccessItem> items, {
+  int limit = 5,
+}) {
+  final sorted = items.toList()
+    ..sort((a, b) {
+      final aUpdatedAt = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bUpdatedAt = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final byRecency = bUpdatedAt.compareTo(aUpdatedAt);
+      if (byRecency != 0) return byRecency;
+      final byType = a.category.compareTo(b.category);
+      if (byType != 0) return byType;
+      return (a.documentId ?? a.examId ?? a.title).compareTo(
+        b.documentId ?? b.examId ?? b.title,
+      );
+    });
+  return List.unmodifiable(sorted.take(limit));
 }
 
 class DeadlineItem {
@@ -42,57 +91,44 @@ class DeadlineItem {
   final Color remainingColor;
 }
 
-const mockQuickAccessItems = <QuickAccessItem>[
-  QuickAccessItem(
-    category: 'Quiz',
-    title: 'Triết học Mác-Lênin',
-    detail: 'Chương 2 - Câu 3/10',
-    categoryColor: Color(0xFFFFE062),
-    categoryTextColor: Color(0xFF340D6E),
-    progressColor: Color(0xFFF4D87F),
-    progress: 0.30,
-    illustrationAsset: 'assets/images/home/quick_quiz_illustration.png',
-  ),
-  QuickAccessItem(
-    category: 'Tài liệu',
-    title: 'Phân tích thiết kế và giải thuật',
-    detail: 'Chương 5 - Slide 53/68',
-    categoryColor: Color(0xFF8CA5E2),
-    categoryTextColor: Color(0xFF0D0223),
-    progressColor: Color(0xFF9EB3E6),
-    progress: 0.78,
-    illustrationAsset: 'assets/images/home/quick_document_illustration.png',
-  ),
-  QuickAccessItem(
-    category: 'AI chat',
-    title: 'Gợi ý ôn tập thống kê',
-    detail: 'Học theo từng dạng bài cùng AI',
-    categoryColor: Color(0xFFFFC6C6),
-    categoryTextColor: Color(0xFF672A2A),
-    progressColor: Color(0xFFE7A3A3),
-    progress: 0.46,
-  ),
-];
+List<CalendarEvent> selectHomeUpcomingEvents(
+  Iterable<CalendarEvent> events, {
+  required DateTime now,
+  int limit = 3,
+}) {
+  final upcoming =
+      events
+          .where(
+            (event) =>
+                event.endsAt.isAfter(now) &&
+                event.status != CalendarEventStatus.done &&
+                event.status != CalendarEventStatus.cancelled,
+          )
+          .toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  return List<CalendarEvent>.unmodifiable(upcoming.take(limit));
+}
 
-const mockWeeklyStudyHours = <double>[3.8, 1.7, 2.5, 1.2, 3.1, 3.7, 4.5];
+List<StudyDocument> popularHomeDocuments(Iterable<StudyDocument> documents) {
+  final result = documents.where((document) => document.isAvailable).toList()
+    ..sort((a, b) {
+      final popularity = b.downloads.compareTo(a.downloads);
+      if (popularity != 0) return popularity;
+      final recency = _documentDate(b.updatedAt)
+          .compareTo(_documentDate(a.updatedAt));
+      return recency != 0 ? recency : a.id.compareTo(b.id);
+    });
+  return List<StudyDocument>.unmodifiable(result.take(5));
+}
 
-const mockDeadlines = <DeadlineItem>[
-  DeadlineItem(
-    title: 'Nộp bài UX/UI',
-    schedule: 'Ngày mai 19:00 - 21:00',
-    tag: 'Deadline',
-    remaining: 'Còn 28h',
-    color: Color(0xFFFB2323),
-    tagColor: Color(0xFF880E0E),
-    remainingColor: Color(0xFFCF0909),
-  ),
-  DeadlineItem(
-    title: 'Đại số tuyến tính',
-    schedule: 'Ngày mai 7:30 - 9:20',
-    tag: 'Lịch học',
-    remaining: 'Còn 14h',
-    color: Color(0xFF1F2A44),
-    tagColor: Color(0xFF731647),
-    remainingColor: Color(0xB31F2A44),
-  ),
-];
+DateTime _documentDate(String value) {
+  final parts = value.split('/');
+  if (parts.length != 3) return DateTime(0);
+  final day = int.tryParse(parts[0]);
+  final month = int.tryParse(parts[1]);
+  final year = int.tryParse(parts[2]);
+  return day == null || month == null || year == null
+      ? DateTime(0)
+      : DateTime(year, month, day);
+}
+

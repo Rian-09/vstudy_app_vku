@@ -26,6 +26,8 @@ export interface DocumentFolder {
 
 export interface StudyDocument {
   id: string;
+  user_id?: string | null;
+  created_by?: string | null;
   subject_id: string | null;
   major_id: string | null;
   title: string;

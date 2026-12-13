@@ -120,11 +120,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             children: [
                               const Text(
                                 'Tạo tài khoản',
+                                textAlign: TextAlign.center,
                                 style: AuthTextStyles.title,
                               ),
                               const SizedBox(height: 2),
                               const Text(
                                 'Bắt đầu xây dựng lịch học của riêng bạn.',
+                                textAlign: TextAlign.center,
                                 style: AuthTextStyles.body,
                               ),
                               const SizedBox(height: 12),

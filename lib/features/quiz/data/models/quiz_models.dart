@@ -173,3 +173,88 @@ class QuizPlayArguments {
   final String examId;
   final bool isTimed;
 }
+
+enum UserQuizReviewStatus { private, pending, approved, rejected }
+
+@immutable
+class UserQuizRecord {
+  const UserQuizRecord({
+    required this.id,
+    required this.title,
+    required this.subjectId,
+    required this.durationMinutes,
+    required this.mode,
+    required this.sourceType,
+    this.sourceDocumentId,
+    required this.reviewStatus,
+    required this.createdAt,
+    this.submittedAt,
+    this.reviewedAt,
+    this.rejectionNote,
+  });
+
+  final String id;
+  final String title;
+  final String subjectId;
+  final int durationMinutes;
+  final QuizMode mode;
+  final String sourceType;
+  final String? sourceDocumentId;
+  final UserQuizReviewStatus reviewStatus;
+  final DateTime createdAt;
+  final DateTime? submittedAt;
+  final DateTime? reviewedAt;
+  final String? rejectionNote;
+
+  factory UserQuizRecord.fromJson(Map<String, dynamic> json) {
+    final status = UserQuizReviewStatus.values.firstWhere(
+      (value) => value.name == json['review_status'],
+      orElse: () => UserQuizReviewStatus.private,
+    );
+    return UserQuizRecord(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      subjectId: json['subject_id'] as String,
+      durationMinutes: json['duration_minutes'] as int,
+      mode: json['mode'] == 'exam' ? QuizMode.exam : QuizMode.practice,
+      sourceType: json['source_type'] as String? ?? 'uploaded',
+      sourceDocumentId: json['source_document_id'] as String?,
+      reviewStatus: status,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      submittedAt: DateTime.tryParse(json['submitted_at'] as String? ?? ''),
+      reviewedAt: DateTime.tryParse(json['reviewed_at'] as String? ?? ''),
+      rejectionNote: json['rejection_note'] as String?,
+    );
+  }
+}
+
+@immutable
+class UserQuizAttemptRecord {
+  const UserQuizAttemptRecord({
+    required this.id,
+    required this.quizId,
+    required this.quizTitle,
+    required this.score,
+    required this.correctCount,
+    required this.completedAt,
+  });
+
+  final String id;
+  final String quizId;
+  final String quizTitle;
+  final double score;
+  final int correctCount;
+  final DateTime? completedAt;
+
+  factory UserQuizAttemptRecord.fromJson(Map<String, dynamic> json) {
+    final quiz = json['quizzes'];
+    return UserQuizAttemptRecord(
+      id: json['id'] as String,
+      quizId: json['quiz_id'] as String,
+      quizTitle: quiz is Map ? quiz['title'] as String? ?? 'Đề ôn' : 'Đề ôn',
+      score: (json['score'] as num?)?.toDouble() ?? 0,
+      correctCount: (json['correct_count'] as num?)?.toInt() ?? 0,
+      completedAt: DateTime.tryParse(json['completed_at'] as String? ?? ''),
+    );
+  }
+}

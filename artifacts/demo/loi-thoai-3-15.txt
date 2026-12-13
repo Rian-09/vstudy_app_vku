@@ -1,0 +1,10 @@
+Là sinh viên năm nhất, bạn có từng vừa đi học, vừa đi làm thêm, rồi chợt nhận ra deadline đã sát mặt? Không biết nên ôn môn nào trước, tìm tài liệu thì rải rác khắp nơi.
+V-STUDY là ứng dụng quản lý học tập dành riêng cho sinh viên VKU, giúp bạn học đúng việc, đúng lúc.
+Bạn đăng nhập bằng email VKU. Khi đăng ký, hệ thống gửi email xác thực để đảm bảo đúng sinh viên của trường.
+Ở trang chủ, bạn thêm lịch học và deadline, theo dõi trạng thái từng việc. Việc nào gấp hơn sẽ được ưu tiên lên đầu, và ứng dụng nhắc bạn trước hạn.
+Tài liệu ôn tập được sắp xếp theo từng môn: đề cương, báo cáo mẫu, slide bài giảng. Bạn có thể tìm kiếm và tải về nhanh chóng.
+Mỗi môn có bộ câu hỏi bám sát slide bài giảng. Làm xong, hệ thống chấm điểm ngay và cho bạn xem lại câu đúng, câu sai.
+Biểu đồ tiến độ cho bạn thấy tỷ lệ hoàn thành, kết quả quiz và deadline của từng môn, để biết mình đang mạnh và yếu ở đâu.
+Trợ lý AI phân tích deadline, số tín chỉ và kết quả quiz để đề xuất kế hoạch học, môn nên ưu tiên, kèm quiz và tài liệu phù hợp.
+Với quản trị viên, trang web quản trị cho phép tải tài liệu lên và tự động sinh bộ câu hỏi bằng AI, quản lý tài khoản, phân quyền và xem thống kê sử dụng.
+V-STUDY: học có kế hoạch, ôn có trọng tâm. Cảm ơn bạn đã theo dõi.

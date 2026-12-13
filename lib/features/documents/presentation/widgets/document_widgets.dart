@@ -1,16 +1,46 @@
-import 'dart:async';
-
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_svg/flutter_svg.dart';
-
-import 'package:flutter_application_1/features/documents/data/models/document.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
+import 'package:flutter_application_1/features/documents/data/models/document.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _gold = Color(0xFFDFA841);
 const _darkNavy = Color(0xFF1E2A4A);
-const _cream = Color(0xFFF6EBC4);
 const _warmText = Color(0xFF554336);
 const _docAsset = 'assets/images/documents/';
+
+String _downloadFileName(StudyDocument document) {
+  final path = document.filePath?.split('?').first ?? '';
+  final pathExtension = path.contains('.') ? path.split('.').last : '';
+  final normalizedType = document.type.toLowerCase();
+  final typeExtension = const ['pdf', 'docx', 'doc', 'pptx', 'ppt', 'txt']
+      .where(
+        (extension) =>
+            normalizedType == extension ||
+            normalizedType.endsWith('/$extension'),
+      )
+      .firstWhere((_) => true, orElse: () => '');
+  final extension =
+      const [
+        'pdf',
+        'docx',
+        'doc',
+        'pptx',
+        'ppt',
+        'txt',
+      ].contains(pathExtension.toLowerCase())
+      ? pathExtension.toLowerCase()
+      : typeExtension.isEmpty
+      ? 'bin'
+      : typeExtension;
+  final safeTitle = document.title.trim().replaceAll(
+    RegExp(r'[\\/:*?"<>|]'),
+    '_',
+  );
+  final title = safeTitle.isEmpty ? 'tai-lieu' : safeTitle;
+  return title.toLowerCase().endsWith('.$extension')
+      ? title
+      : '$title.$extension';
+}
 
 class DocSearchBar extends StatelessWidget {
   const DocSearchBar({
@@ -310,7 +340,9 @@ class DocCard extends StatelessWidget {
                       child: Image.asset(
                         document.thumbnail,
                         width: double.infinity,
-                        height: 81,
+                        height: document.progress > 0 && document.progress < 1
+                            ? 72
+                            : 81,
                         fit: BoxFit.cover,
                       ),
                     ),
@@ -329,7 +361,7 @@ class DocCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${document.pages} trang • ${document.downloads} lượt tải',
+                      '${_pageCountLabel(document)} • ${document.downloads} lượt tải',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -338,6 +370,25 @@ class DocCard extends StatelessWidget {
                         color: AuthColors.muted,
                       ),
                     ),
+                    if (document.progress > 0 && document.progress < 1) ...[
+                      const SizedBox(height: 5),
+                      LinearProgressIndicator(
+                        value: document.progress,
+                        minHeight: 3,
+                        borderRadius: BorderRadius.circular(5),
+                        color: _gold,
+                        backgroundColor: const Color(0xFFE6E1D7),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Đang đọc dở · ${(document.progress * 100).round()}%',
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 7,
+                          color: AuthColors.grayBlue,
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     SizedBox(
                       width: double.infinity,
@@ -441,7 +492,7 @@ class DocListTile extends StatelessWidget {
       color: Colors.white,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        onTap: onOpen,
+        onTap: document.isAvailable ? onOpen : null,
         borderRadius: BorderRadius.circular(18),
         child: SizedBox(
           height: 142,
@@ -506,7 +557,7 @@ class DocListTile extends StatelessWidget {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        '${document.pages} trang    ${document.downloads} lượt tải    ${document.size}',
+                        '${_pageCountLabel(document)}    ${document.downloads} lượt tải    ${document.size}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -516,6 +567,55 @@ class DocListTile extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (document.progress > 0 && document.progress < 1) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: LinearProgressIndicator(
+                              value: document.progress,
+                              minHeight: 4,
+                              borderRadius: BorderRadius.circular(6),
+                              color: _gold,
+                              backgroundColor: const Color(0xFFE6E1D7),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            'Đang đọc dở · ${(document.progress * 100).round()}%',
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 8,
+                              color: AuthColors.grayBlue,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (!document.isAvailable ||
+                        document.syncStatus != DocumentSyncStatus.synced)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          !document.isAvailable
+                              ? 'Không còn khả dụng'
+                              : document.syncStatus ==
+                                    DocumentSyncStatus.pending
+                              ? 'Đang chờ đồng bộ'
+                              : 'Lưu thất bại: ${document.syncError ?? 'hãy thử lại'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 8,
+                            color:
+                                !document.isAvailable ||
+                                    document.syncStatus ==
+                                        DocumentSyncStatus.failed
+                                ? Colors.redAccent
+                                : const Color(0xFF9A6700),
+                          ),
+                        ),
+                      ),
                     const Spacer(),
                     Row(
                       children: [
@@ -533,13 +633,13 @@ class DocListTile extends StatelessWidget {
                         ),
                         _SmallActionButton(
                           label: 'Xem ngay',
-                          onPressed: onOpen,
+                          onPressed: document.isAvailable ? onOpen : () {},
                           filled: false,
                         ),
                         const SizedBox(width: 6),
                         _SmallActionButton(
                           label: 'Tải',
-                          onPressed: onDownload,
+                          onPressed: document.isAvailable ? onDownload : () {},
                           filled: true,
                         ),
                       ],
@@ -621,64 +721,73 @@ class AiHintBanner extends StatelessWidget {
   }
 }
 
+enum DocumentDownloadFormat { original, zip }
+
 class DownloadSheet extends StatefulWidget {
-  const DownloadSheet({super.key, required this.document});
+  const DownloadSheet({
+    super.key,
+    required this.document,
+    required this.onDownload,
+  });
 
   final StudyDocument document;
+  final Future<bool> Function(
+    DocumentDownloadFormat format,
+    ValueChanged<double> onProgress,
+    ValueChanged<String> onSizeReady,
+  )
+  onDownload;
 
   @override
   State<DownloadSheet> createState() => _DownloadSheetState();
 }
 
 class _DownloadSheetState extends State<DownloadSheet> {
-  static const _formats = [
-    (
-      'Bản PDF chuẩn',
-      '43 MB',
-      'Chất lượng cao, đầy đủ sơ đồ, hình ảnh & công thức trích dẫn chuẩn V-Study',
-    ),
-    (
-      'Bản nén',
-      '8.2 MB',
-      'Tối ưu đọc mượt trên thiết bị di động, tải siêu tốc qua mạng 5G',
-    ),
-    (
-      'Bản tóm tắt cốt lõi của AI',
-      '2.1 MB',
-      '15 trang Mindmap học nhanh & 80 câu trắc nghiệm trọng tâm',
-    ),
-  ];
-
-  int _selectedFormat = 0;
-  bool _includeNotes = true;
-  bool _saveOffline = true;
+  DocumentDownloadFormat _format = DocumentDownloadFormat.original;
   bool _isDownloading = false;
   double _progress = 0;
-  Timer? _timer;
+  String? _error;
+  String? _preparedSize;
 
-  void _startDownload() {
-    if (_isDownloading) return;
-    setState(() => _isDownloading = true);
-    const ticks = 20;
-    var tick = 0;
-    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
-      tick++;
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _progress = tick / ticks);
-      if (tick >= ticks) {
-        timer.cancel();
-        Navigator.of(context).pop(true);
-      }
+  String get _size => _preparedSize ?? widget.document.size;
+
+  void _selectFormat(DocumentDownloadFormat format) {
+    setState(() {
+      _format = format;
+      _preparedSize = null;
     });
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
+  Future<void> _download() async {
+    setState(() {
+      _isDownloading = true;
+      _error = null;
+      _progress = -1;
+    });
+    try {
+      final success = await widget.onDownload(
+        _format,
+        (value) {
+          if (mounted) {
+            setState(
+              () => _progress = value < 0 ? -1 : value.clamp(0, 1).toDouble(),
+            );
+          }
+        },
+        (size) {
+          if (mounted) setState(() => _preparedSize = size);
+        },
+      );
+      if (success && mounted) Navigator.of(context).pop(_format);
+      if (mounted && !success) setState(() => _isDownloading = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _isDownloading = false;
+          _error = 'Không thể tải tệp: $error';
+        });
+      }
+    }
   }
 
   @override
@@ -714,7 +823,11 @@ class _DownloadSheetState extends State<DownloadSheet> {
                           border: Border.all(color: const Color(0xFFD64545)),
                           borderRadius: BorderRadius.circular(18),
                         ),
-                        child: SvgPicture.asset('${_docAsset}sheet_pdf.svg'),
+                        child: const Icon(
+                          Icons.insert_drive_file_rounded,
+                          size: 28,
+                          color: Color(0xFFD64545),
+                        ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -743,7 +856,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${widget.document.title}.pdf',
+                              _downloadFileName(widget.document),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -755,7 +868,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              '${_formats[_selectedFormat].$2}  •  ${widget.document.pages} trang',
+                              '$_size  •  ${_pageCountLabel(widget.document)}',
                               style: const TextStyle(
                                 fontFamily: 'Inter',
                                 fontSize: 11,
@@ -768,50 +881,75 @@ class _DownloadSheetState extends State<DownloadSheet> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 22),
                   const Text(
-                    'Định dạng & Dung lượng',
+                    'Định dạng tải xuống',
                     style: _SheetStyles.section,
                   ),
-                  const SizedBox(height: 14),
-                  for (var index = 0; index < _formats.length; index++) ...[
-                    if (index > 0) const SizedBox(height: 12),
-                    _DownloadOption(
-                      title: _formats[index].$1,
-                      size: _formats[index].$2,
-                      detail: _formats[index].$3,
-                      selected: _selectedFormat == index,
-                      onTap: () => setState(() => _selectedFormat = index),
-                    ),
-                  ],
-                  const SizedBox(height: 18),
-                  const Text('Tùy chọn bổ sung', style: _SheetStyles.section),
+                  const SizedBox(height: 9),
+                  _DownloadFormatOption(
+                    title: 'Tệp gốc',
+                    subtitle: 'Giữ nguyên định dạng và chất lượng ban đầu',
+                    size: _size,
+                    selected: _format == DocumentDownloadFormat.original,
+                    onTap: _isDownloading
+                        ? null
+                        : () => _selectFormat(DocumentDownloadFormat.original),
+                  ),
+                  const SizedBox(height: 8),
+                  _DownloadFormatOption(
+                    title: 'Tệp nén ZIP',
+                    subtitle: 'Tạo tệp ZIP từ tài liệu đã tải về',
+                    size: _preparedSize ?? 'Tính sau khi nén',
+                    selected: _format == DocumentDownloadFormat.zip,
+                    onTap: _isDownloading
+                        ? null
+                        : () => _selectFormat(DocumentDownloadFormat.zip),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text('Nơi lưu', style: _SheetStyles.section),
                   const SizedBox(height: 10),
-                  _AdditionalOption(
-                    value: _includeNotes,
-                    label: 'Tải kèm lời giải chi tiết & ghi chú đầy đủ các nội dung',
-                    onChanged: (value) => setState(() => _includeNotes = value),
-                  ),
-                  _AdditionalOption(
-                    value: _saveOffline,
-                    label: "Lưu vào thư mục 'Tài liệu ôn thi' offline",
-                    onChanged: (value) => setState(() => _saveOffline = value),
-                  ),
-                  const Spacer(),
-                  if (_isDownloading) ...[
-                    LinearProgressIndicator(
-                      value: _progress,
-                      minHeight: 4,
-                      color: _gold,
-                      backgroundColor: const Color(0xFFECE8E0),
+                  const Text(
+                    'Khi xác nhận, trình duyệt hoặc hệ điều hành sẽ mở hộp thoại lưu tệp để bạn chọn nơi tải xuống.',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      height: 1.45,
+                      color: _warmText,
                     ),
-                    const SizedBox(height: 10),
+                  ),
+                  if (_isDownloading) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: LinearProgressIndicator(
+                            value: _progress < 0 ? null : _progress,
+                            minHeight: 7,
+                            borderRadius: BorderRadius.circular(8),
+                            color: _gold,
+                            backgroundColor: const Color(0xFFE6E1D7),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          _progress < 0
+                              ? 'Đang nhận dữ liệu'
+                              : '${(_progress * 100).round()}%',
+                        ),
+                      ],
+                    ),
                   ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(_error!, style: const TextStyle(color: Colors.red)),
+                  ],
+                  const Spacer(),
                   SizedBox(
                     width: double.infinity,
                     height: 46,
                     child: FilledButton.icon(
-                      onPressed: _isDownloading ? null : _startDownload,
+                      onPressed: _isDownloading ? null : _download,
                       icon: SvgPicture.asset(
                         '${_docAsset}sheet_download.svg',
                         width: 15,
@@ -819,8 +957,15 @@ class _DownloadSheetState extends State<DownloadSheet> {
                       ),
                       label: Text(
                         _isDownloading
-                            ? 'Đang tải ${(100 * _progress).round()}%'
-                            : 'Xác nhận tải về (${_formats[_selectedFormat].$2})',
+                            ? _progress < 0
+                                  ? 'Đang tải xuống…'
+                                  : _format == DocumentDownloadFormat.zip &&
+                                        _progress >= 1
+                                  ? 'Đang đóng gói ZIP…'
+                                  : 'Đang tải xuống… ${(_progress * 100).round()}%'
+                            : _format == DocumentDownloadFormat.zip
+                            ? 'Tải xuống ZIP • ${_preparedSize ?? 'tính sau khi nén'}'
+                            : 'Tải xuống • $_size',
                       ),
                       style: FilledButton.styleFrom(
                         backgroundColor: _gold,
@@ -841,7 +986,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                     child: TextButton(
                       onPressed: _isDownloading
                           ? null
-                          : () => Navigator.pop(context, false),
+                          : () => Navigator.pop(context),
                       style: TextButton.styleFrom(
                         backgroundColor: const Color(0xFFF1EDE6),
                         foregroundColor: _warmText,
@@ -864,6 +1009,69 @@ class _DownloadSheetState extends State<DownloadSheet> {
     );
   }
 }
+
+class _DownloadFormatOption extends StatelessWidget {
+  const _DownloadFormatOption({
+    required this.title,
+    required this.subtitle,
+    required this.size,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String size;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: selected ? const Color(0xFFF7EDC8) : const Color(0xFFF7F5F0),
+    borderRadius: BorderRadius.circular(15),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(15),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.circle_outlined,
+              size: 20,
+              color: selected ? _gold : const Color(0xFFB6B2A9),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 11, color: _warmText),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              size,
+              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String _pageCountLabel(StudyDocument document) =>
+    document.pages > 0 ? '${document.pages} trang' : 'Chưa rõ số trang';
 
 class DownloadSuccessPopup extends StatelessWidget {
   const DownloadSuccessPopup({
@@ -929,7 +1137,11 @@ class DownloadSuccessPopup extends StatelessWidget {
                       color: Color(0xFFFFDAD6),
                       shape: BoxShape.circle,
                     ),
-                    child: SvgPicture.asset('${_docAsset}success_pdf.svg'),
+                    child: const Icon(
+                      Icons.insert_drive_file_rounded,
+                      size: 30,
+                      color: Color(0xFFD64545),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1087,148 +1299,6 @@ class DownloadProgressTile extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DownloadOption extends StatelessWidget {
-  const _DownloadOption({
-    required this.title,
-    required this.size,
-    required this.detail,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String title;
-  final String size;
-  final String detail;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? _cream : const Color(0xFFF7F6F2),
-      borderRadius: BorderRadius.circular(15),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(15),
-        child: SizedBox(
-          height: 87,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 10, 9, 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SvgPicture.asset(
-                  selected
-                      ? '${_docAsset}sheet_radio_selected.svg'
-                      : '${_docAsset}sheet_radio.svg',
-                  width: 21,
-                  height: 21,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.black,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        detail,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 10,
-                          height: 15 / 10,
-                          color: _warmText,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: _darkNavy,
-                    borderRadius: BorderRadius.all(Radius.circular(99)),
-                  ),
-                  child: Text(
-                    size,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AdditionalOption extends StatelessWidget {
-  const _AdditionalOption({
-    required this.value,
-    required this.label,
-    required this.onChanged,
-  });
-
-  final bool value;
-  final String label;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: SizedBox(
-        height: 55,
-        child: Row(
-          children: [
-            SvgPicture.asset(
-              '${_docAsset}sheet_check.svg',
-              width: 21,
-              height: 21,
-              colorFilter: value
-                  ? null
-                  : const ColorFilter.mode(Color(0xFFE8E3DA), BlendMode.srcIn),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12,
-                  height: 16 / 12,
-                  color: Color(0xFF1C1C17),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

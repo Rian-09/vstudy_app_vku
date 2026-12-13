@@ -1,18 +1,19 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_application_1/core/presentation/main_shell.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
-import 'package:flutter_application_1/features/ai_planner/domain/usecases/ai_planner_usecases.dart';
 import 'package:flutter_application_1/features/ai_planner/presentation/widgets/ai_widgets.dart';
 import 'package:flutter_application_1/features/quiz/data/models/quiz_models.dart';
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_chart_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_play_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_result_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/screens/quiz_review_screen.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'ai_chat_screen.dart';
 import 'ai_create_test_screen.dart';
 import 'ai_pick_documents_screen.dart';
+import 'ai_quiz_draft_screen.dart';
 import 'ai_roadmap_screen.dart';
 import 'ai_summary_screen.dart';
 
@@ -29,13 +30,21 @@ class AiNavigationHost extends StatelessWidget {
       onGenerateRoute: (settings) {
         final page = switch (settings.name) {
           '/' => AiHomeScreen(shellArgs: shellArgs),
-          '/chat' => const AiChatScreen(),
+          '/chat' => AiChatScreen(initialChatId: settings.arguments as String?),
           '/pick-documents' => const AiPickDocumentsScreen(),
           '/summary' => AiSummaryScreen(
             request: settings.arguments as AiSummaryRequest,
           ),
+          '/summary-saved' => AiSummaryScreen(
+            summaryId: settings.arguments as String,
+          ),
           '/create-test' => const AiCreateTestScreen(),
-          '/roadmap' => const AiRoadmapScreen(),
+          '/ai-quiz-draft' => AiQuizDraftScreen(
+            draft: settings.arguments as AiQuizDraft,
+          ),
+          '/roadmap' => AiRoadmapScreen(
+            initialRoadmapId: settings.arguments as String?,
+          ),
           '/ai-quiz-play' => _quizPage(settings),
           '/quiz/result' => QuizResultScreen(
             result: settings.arguments as QuizResult,
@@ -67,6 +76,90 @@ class AiHomeScreen extends StatelessWidget {
 
   void _open(BuildContext context, String route) =>
       Navigator.of(context).pushNamed<void>(route);
+
+  Future<List<(String, String, String, String?)>>
+  _loadRecentActivities() async {
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) return const [];
+    try {
+      final results = await Future.wait([
+        client
+            .from('ai_summaries')
+            .select('id,source_name,created_at')
+            .eq('user_id', userId)
+            .order('created_at', ascending: false)
+            .limit(10),
+        client
+            .from('ai_chats')
+            .select('id,title,created_at')
+            .eq('user_id', userId)
+            .order('created_at', ascending: false)
+            .limit(10),
+        client
+            .from('study_roadmaps')
+            .select('id,goal,created_at')
+            .eq('user_id', userId)
+            .order('created_at', ascending: false)
+            .limit(10),
+      ]);
+      final items = <(String, String, String, String?, DateTime)>[];
+      for (final row in results[0] as List) {
+        final date = DateTime.tryParse(row['created_at']?.toString() ?? '');
+        if (date != null) {
+          items.add((
+            'Tóm tắt · ${row['source_name'] ?? 'Tài liệu'}',
+            _relativeDate(date),
+            '/summary-saved',
+            row['id']?.toString(),
+            date,
+          ));
+        }
+      }
+      for (final row in results[1] as List) {
+        final title = row['title']?.toString() ?? '';
+        if (title.isEmpty || title == 'Cuộc trò chuyện mới') continue;
+        final date = DateTime.tryParse(row['created_at']?.toString() ?? '');
+        if (date != null) {
+          items.add((
+            'Hỏi đáp · $title',
+            _relativeDate(date),
+            '/chat',
+            row['id']?.toString(),
+            date,
+          ));
+        }
+      }
+      for (final row in results[2] as List) {
+        final date = DateTime.tryParse(row['created_at']?.toString() ?? '');
+        if (date != null) {
+          items.add((
+            'Lộ trình · ${row['goal'] ?? 'Kế hoạch học'}',
+            _relativeDate(date),
+            '/roadmap',
+            row['id']?.toString(),
+            date,
+          ));
+        }
+      }
+      items.sort((a, b) => b.$5.compareTo(a.$5));
+      return items
+          .take(4)
+          .map((item) => (item.$1, item.$2, item.$3, item.$4))
+          .toList();
+    } on Object {
+      return const [];
+    }
+  }
+
+  String _relativeDate(DateTime date) {
+    final elapsed = DateTime.now().difference(date.toLocal());
+    if (elapsed.inMinutes < 1) return 'Vừa xong';
+    if (elapsed.inHours < 1) return '${elapsed.inMinutes} phút trước';
+    if (elapsed.inDays < 1) return '${elapsed.inHours} giờ trước';
+    if (elapsed.inDays == 1) return 'Hôm qua';
+    return '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}';
+  }
 
   @override
   Widget build(BuildContext context) => AuthBackground(
@@ -194,17 +287,32 @@ class AiHomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 25),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 7),
-                    child: AiSectionTitle('Gần đây'),
+                  FutureBuilder<List<(String, String, String, String?)>>(
+                    future: _loadRecentActivities(),
+                    builder: (context, snapshot) {
+                      final recent =
+                          snapshot.data ??
+                          const <(String, String, String, String?)>[];
+                      if (recent.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(left: 7),
+                            child: AiSectionTitle('Gần đây'),
+                          ),
+                          const SizedBox(height: 12),
+                          for (final item in recent)
+                            AiSuggestionTile(
+                              title: item.$1,
+                              subtitle: item.$2,
+                              onTap: () => Navigator.of(context)
+                                  .pushNamed<void>(item.$3, arguments: item.$4),
+                            ),
+                        ],
+                      );
+                    },
                   ),
-                  const SizedBox(height: 12),
-                  for (final item in AiService.recentItems)
-                    AiSuggestionTile(
-                      title: item.$1,
-                      subtitle: item.$2,
-                      onTap: () => _open(context, item.$3),
-                    ),
                 ],
               ),
             ),

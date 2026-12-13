@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart'
+    as data;
 import 'package:flutter_application_1/features/progress/domain/usecases/stats_usecases.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/study_activity_sync_service.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
@@ -15,39 +18,84 @@ class GoalsStreakScreen extends StatefulWidget {
 
 class _GoalsStreakScreenState extends State<GoalsStreakScreen> {
   StatsService get _stats => StatsService.instance;
+  StudyActivitySyncService get _sync => StudyActivitySyncService.instance;
+  DateTime _selectedDate = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _sync.addListener(_onSyncChanged);
+    data.StatsService.instance.addListener(_onSyncChanged);
+  }
+
+  @override
+  void dispose() {
+    _sync.removeListener(_onSyncChanged);
+    data.StatsService.instance.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (mounted) setState(() {});
+  }
 
   Future<void> _setGoal() async {
     final goalMinutes = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) =>
-          _DailyGoalSheet(initialMinutes: _stats.dailyGoalMinutes),
+      builder: (context) => _DailyGoalSheet(
+        initialMinutes: _stats.goalMinutesForDate(_selectedDate),
+      ),
     );
     if (goalMinutes == null || !mounted) return;
-    // The in-memory goal is updated synchronously; persistence continues in
-    // the background so the success popup remains immediate.
-    _stats.setDailyGoalMinutes(goalMinutes);
+    try {
+      await _stats.setDailyGoalForDate(_selectedDate, goalMinutes);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Không thể lưu mục tiêu: $error')));
+      return;
+    }
     setState(() {});
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const SuccessPopup(
-        message: 'Đặt mục tiêu thành công!',
-        autoCloseDuration: Duration(milliseconds: 1500),
+      builder: (context) => SuccessPopup(
+        message: _stats.isGoalPending(_selectedDate)
+            ? 'Mục tiêu đã lưu trên thiết bị, đang chờ đồng bộ.'
+            : 'Đặt mục tiêu thành công!',
+        autoCloseDuration: const Duration(milliseconds: 1800),
       ),
     );
   }
 
+  Future<void> _selectDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      helpText: 'Chọn ngày đặt mục tiêu',
+      cancelText: 'Hủy',
+      confirmText: 'Chọn',
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _selectedDate = DateTime(selected.year, selected.month, selected.day);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final goalProgress = !_stats.hasDailyGoal
+    final hasGoal = _stats.hasGoalForDate(_selectedDate);
+    final goalMinutes = _stats.goalMinutesForDate(_selectedDate);
+    final studyMinutes = _stats.studyMinutesForDate(_selectedDate);
+    final goalProgress = !hasGoal
         ? 0.0
-        : (StatsService.todayStudyMinutes / _stats.dailyGoalMinutes).clamp(
-          0.0,
-          1.0,
-        );
+        : (studyMinutes / goalMinutes).clamp(0.0, 1.0);
     return AuthBackground(
       child: SafeArea(
         child: SingleChildScrollView(
@@ -66,17 +114,32 @@ class _GoalsStreakScreenState extends State<GoalsStreakScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Ngày mục tiêu',
+                            style: AuthTextStyles.label,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: _selectDate,
+                          icon: const Icon(Icons.calendar_today_outlined),
+                          label: Text(_formatDate(_selectedDate)),
+                        ),
+                      ],
+                    ),
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Expanded(
                           child: Text(
-                            'Mục tiêu hôm nay',
+                            'Thời gian học ngày đã chọn',
                             style: AuthTextStyles.label,
                           ),
                         ),
                         Text(
-                          _stats.hasDailyGoal
-                              ? '${StatsService.todayStudyMinutes ~/ 60}h ${StatsService.todayStudyMinutes % 60}p'
+                          hasGoal
+                              ? '${studyMinutes ~/ 60}h ${studyMinutes % 60}p'
                               : 'Chưa đặt',
                           style: const TextStyle(
                             fontFamily: 'Inter',
@@ -92,8 +155,8 @@ class _GoalsStreakScreenState extends State<GoalsStreakScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            _stats.hasDailyGoal
-                                ? '${_stats.dailyGoalMinutes ~/ 60}h ${_stats.dailyGoalMinutes % 60}p'
+                            hasGoal
+                                ? '${goalMinutes ~/ 60}h ${goalMinutes % 60}p'
                                 : 'Chưa đặt mục tiêu',
                             style: const TextStyle(
                               fontFamily: 'Inter',
@@ -122,13 +185,32 @@ class _GoalsStreakScreenState extends State<GoalsStreakScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      !_stats.hasDailyGoal
+                      !_stats.hasGoalForDate(_selectedDate)
                           ? 'Hãy đặt mục tiêu học mỗi ngày để bắt đầu theo dõi.'
                           : goalProgress >= 1
-                          ? 'Mục tiêu hôm nay đã hoàn thành.'
-                          : 'Còn ${_stats.dailyGoalMinutes - StatsService.todayStudyMinutes} phút để hoàn thành mục tiêu.',
+                          ? 'Mục tiêu của ngày đã chọn đã hoàn thành.'
+                          : 'Còn ${goalMinutes - studyMinutes} phút để hoàn thành mục tiêu.',
                       style: AuthTextStyles.caption,
                     ),
+                    if (_stats.isGoalPending(_selectedDate)) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Mục tiêu đã lưu ngoại tuyến, đang chờ đồng bộ.',
+                        style: AuthTextStyles.caption,
+                      ),
+                    ],
+                    if (_stats.goalLoadError != null ||
+                        _stats.remoteDataError != null ||
+                        _stats.syncError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Không thể tải hoặc đồng bộ dữ liệu mục tiêu, thời gian học. '
+                        'Kiểm tra kết nối rồi thử lại.',
+                        style: AuthTextStyles.caption.copyWith(
+                          color: Colors.red,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
                     OutlinedButton.icon(
                       onPressed: _setGoal,
@@ -184,8 +266,13 @@ class _GoalsStreakScreenState extends State<GoalsStreakScreen> {
                             child: _StreakDay(
                               label: weekdayLabel(_stats.weekDays[index].date),
                               completed:
+                                  _stats.hasGoalForDate(
+                                    _stats.weekDays[index].date,
+                                  ) &&
                                   _stats.weekDays[index].minutes >=
-                                  _stats.dailyGoalMinutes,
+                                      _stats.goalMinutesForDate(
+                                        _stats.weekDays[index].date,
+                                      ),
                             ),
                           ),
                         ],
@@ -214,6 +301,11 @@ class _GoalsStreakScreenState extends State<GoalsStreakScreen> {
       ),
     );
   }
+
+  String _formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/'
+      '${date.year}';
 }
 
 class _DailyGoalSheet extends StatefulWidget {

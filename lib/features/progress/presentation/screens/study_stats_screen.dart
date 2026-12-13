@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart'
+    as data;
 import 'package:flutter_application_1/features/progress/data/models/stats_models.dart';
 import 'package:flutter_application_1/features/progress/domain/usecases/stats_usecases.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/progress/presentation/widgets/stats_widgets.dart';
+
+import '../../domain/services/foreground_activity_aggregator.dart';
 
 class StudyStatsScreen extends StatefulWidget {
   const StudyStatsScreen({super.key});
@@ -21,6 +25,22 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
 
   StatsService get _stats => StatsService.instance;
 
+  @override
+  void initState() {
+    super.initState();
+    data.StatsService.instance.addListener(_onStatsChanged);
+  }
+
+  @override
+  void dispose() {
+    data.StatsService.instance.removeListener(_onStatsChanged);
+    super.dispose();
+  }
+
+  void _onStatsChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _openDay(DateTime date) {
     Navigator.of(context).pushNamed<void>('/day-detail', arguments: date);
   }
@@ -29,7 +49,8 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
     StatsPeriod.week =>
       'Tuần này · ${_formatDate(StatsService.weekStart)} đến '
           '${_formatDate(StatsService.weekStart.add(const Duration(days: 6)))}',
-    StatsPeriod.month => 'Tháng ${StatsService.month.month}, ${StatsService.month.year}',
+    StatsPeriod.month =>
+      'Tháng ${StatsService.month.month}, ${StatsService.month.year}',
     StatsPeriod.semester => 'Học kỳ 1 · 2026–2027',
   };
 
@@ -63,10 +84,35 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                 subtitle: _subtitle,
                 onBack: () => Navigator.of(context).maybePop(),
               ),
+              if (_stats.hasPendingSync) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Một số dữ liệu học tập đang chờ đồng bộ.',
+                  textAlign: TextAlign.center,
+                  style: AuthTextStyles.caption,
+                ),
+              ],
+              if (_stats.remoteDataError != null ||
+                  _stats.goalLoadError != null ||
+                  _stats.syncError != null) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Không thể tải hoặc đồng bộ dữ liệu học tập. Kiểm tra kết nối rồi thử lại.',
+                  textAlign: TextAlign.center,
+                  style: AuthTextStyles.caption,
+                ),
+              ],
               const SizedBox(height: 16),
               PeriodTabs(
                 selected: _period,
                 onChanged: (period) => setState(() => _period = period),
+              ),
+              const SizedBox(height: 12),
+              _ForegroundActivitySummary(
+                onTap: () => Navigator.of(context).pushNamed<void>(
+                  '/activity-duration',
+                  arguments: DateTime.now(),
+                ),
               ),
               const SizedBox(height: 16),
               switch (_period) {
@@ -82,12 +128,12 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
   }
 
   Widget _buildWeek() {
-    final days = _stats.weekDays;
-    final goalProgress =
-        (_stats.weekTotalMinutes / StatsService.weeklyGoalMinutes).clamp(
-          0.0,
-          1.0,
-        );
+    final days = _stats.activityWeekDays;
+    final activityTotal = days.fold(0, (total, day) => total + day.minutes);
+    final weeklyGoalMinutes = StatsService.weeklyGoalMinutes;
+    final goalProgress = weeklyGoalMinutes == 0
+        ? 0.0
+        : (_stats.weekTotalMinutes / weeklyGoalMinutes).clamp(0.0, 1.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -99,7 +145,7 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      formatStudyTime(_stats.weekTotalMinutes),
+                      formatStudyTime(activityTotal),
                       style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 28,
@@ -116,7 +162,7 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Thời lượng học theo ngày',
+                'Thời gian hoạt động theo ngày',
                 style: AuthTextStyles.caption,
               ),
               const SizedBox(height: 8),
@@ -144,7 +190,8 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
               child: _MetricCard(
                 label: 'Quiz trung bình',
                 value: '${StatsService.averageQuizScore}%',
-                detail: 'Tập trung: 18 phiên',
+                detail:
+                    'Đã ghi nhận ${StatsService.focusSessionCount} phiên học',
               ),
             ),
           ],
@@ -158,7 +205,9 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Mục tiêu ${_formatHours(StatsService.weeklyGoalMinutes)}',
+                      weeklyGoalMinutes == 0
+                          ? 'Chưa đặt mục tiêu tuần này'
+                          : 'Mục tiêu ${_formatHours(weeklyGoalMinutes)}',
                       style: AuthTextStyles.label,
                     ),
                   ),
@@ -180,7 +229,9 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Còn ${(StatsService.weeklyGoalMinutes - _stats.weekTotalMinutes).clamp(0, 1 << 30)}p · Tập trung tổng ${_formatHours(_stats.weekTotalMinutes)}',
+                weeklyGoalMinutes == 0
+                    ? 'Tổng thời gian học ${_formatHours(_stats.weekTotalMinutes)}'
+                    : 'Còn ${(weeklyGoalMinutes - _stats.weekTotalMinutes).clamp(0, 1 << 30)}p · Tập trung tổng ${_formatHours(_stats.weekTotalMinutes)}',
                 style: AuthTextStyles.caption,
               ),
             ],
@@ -191,7 +242,8 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
   }
 
   Widget _buildMonth() {
-    final daysStudied = _stats.studiedMonthDays.length;
+    final activityDays = _stats.activityMonthDays;
+    final daysStudied = activityDays.where((day) => day.minutes > 0).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -203,7 +255,12 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      formatStudyTime(_stats.monthTotalMinutes),
+                      formatStudyTime(
+                        activityDays.fold(
+                          0,
+                          (total, day) => total + day.minutes,
+                        ),
+                      ),
                       style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 28,
@@ -213,13 +270,16 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                       ),
                     ),
                   ),
-                  _StatPill(label: 'Học $daysStudied trên 14 ngày'),
+                  _StatPill(
+                    label:
+                        'Hoạt động $daysStudied trên ${activityDays.length} ngày',
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
               HeatMapGrid(
                 month: StatsService.month,
-                days: _stats.monthDays,
+                days: activityDays,
                 selectedDate: _selectedMonthDate,
                 onDayTap: _openDay,
               ),
@@ -249,8 +309,8 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
   }
 
   Widget _buildSemester() {
-    final progress =
-        StatsService.semesterTotalHours / StatsService.semesterGoalHours;
+    final totalHours = StatsService.semesterTotalHours;
+    final weeklyHours = StatsService.semesterWeeklyHours;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -262,7 +322,7 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      '${StatsService.semesterTotalHours}h',
+                      totalHours == 0 ? 'Chưa có dữ liệu' : '${totalHours}h',
                       style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 28,
@@ -272,55 +332,63 @@ class _StudyStatsScreenState extends State<StudyStatsScreen> {
                       ),
                     ),
                   ),
-                  const Text('Mục tiêu 160h', style: AuthTextStyles.caption),
+                  const Text('Học kỳ hiện tại', style: AuthTextStyles.caption),
                 ],
               ),
               const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 7,
-                  backgroundColor: const Color(0xFFE7E3D8),
-                  color: AuthColors.navy,
-                ),
-              ),
+              const SizedBox(height: 10),
               const SizedBox(height: 14),
-              StatLineChart(values: StatsService.semesterWeeklyHours),
+              if (weeklyHours.any((hours) => hours > 0))
+                StatLineChart(values: weeklyHours)
+              else
+                const Center(child: Text('Chưa có dữ liệu theo tuần.')),
             ],
           ),
         ),
         const SizedBox(height: 16),
         const Text('Mốc nổi bật', style: AuthTextStyles.label),
         const SizedBox(height: 10),
-        InsightCard(
-          title: StatsService.semesterInsights[0].title,
-          detail: StatsService.semesterInsights[0].detail,
-          leading: _InsightBadge(
-            child: SvgPicture.asset(
-              'assets/images/stats/stats_trending_up.svg',
-              width: 23,
-              height: 23,
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        const InsightCard(
-          title: 'Giải tích 1 chiếm nhiều giờ nhất',
-          detail: '46h trong học kỳ · Xem chi tiết',
-          leading: _InsightBadge(
-            background: AuthColors.navyTint,
-            child: Text(
-              '1',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 14,
-                color: AuthColors.navy,
+        if (StatsService.semesterInsights.isEmpty)
+          const Text('Chưa đủ dữ liệu để tạo nhận xét học kỳ.')
+        else
+          for (final insight in StatsService.semesterInsights)
+            InsightCard(
+              title: insight.title,
+              detail: insight.detail,
+              leading: _InsightBadge(
+                child: SvgPicture.asset(
+                  'assets/images/stats/stats_trending_up.svg',
+                  width: 23,
+                  height: 23,
+                ),
               ),
             ),
-          ),
-        ),
       ],
+    );
+  }
+}
+
+class _ForegroundActivitySummary extends StatelessWidget {
+  const _ForegroundActivitySummary({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = data.StatsService.instance
+        .foregroundActivityForDate(DateTime.now())
+        .totalForegroundSeconds;
+    return Card(
+      color: Colors.white,
+      child: ListTile(
+        onTap: onTap,
+        leading: const Icon(Icons.timer_outlined, color: AuthColors.navy),
+        title: const Text('Tổng thời gian hoạt động hôm nay'),
+        subtitle: Text(
+          total == 0 ? 'Chưa có dữ liệu' : formatActivityDuration(total),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      ),
     );
   }
 }
@@ -410,13 +478,9 @@ class _MetricCard extends StatelessWidget {
 }
 
 class _InsightBadge extends StatelessWidget {
-  const _InsightBadge({
-    required this.child,
-    this.background = const Color(0xFFF6EBC4),
-  });
+  const _InsightBadge({required this.child});
 
   final Widget child;
-  final Color background;
 
   @override
   Widget build(BuildContext context) {
@@ -425,7 +489,7 @@ class _InsightBadge extends StatelessWidget {
       height: 39,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: background,
+        color: const Color(0xFFF6EBC4),
         borderRadius: BorderRadius.circular(10),
       ),
       child: child,

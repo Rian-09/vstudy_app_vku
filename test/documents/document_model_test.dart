@@ -41,6 +41,16 @@ void main() {
       expect(document.category, DocumentCategory.exam);
       expect(document.updatedAt, '');
     });
+
+    test('marks tombstoned documents unavailable', () {
+      final document = StudyDocument.fromSupabase({
+        'id': 'doc-deleted',
+        'title': 'Tài liệu đã xóa',
+        'deleted_at': '2026-11-23T10:00:00Z',
+      });
+
+      expect(document.isAvailable, isFalse);
+    });
   });
 
   test('copyWith preserves storage metadata while updating offline state', () {

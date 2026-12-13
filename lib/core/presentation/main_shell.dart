@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../features/documents/presentation/screens/documents_screen.dart';
 import '../../../features/documents/presentation/screens/library_screen.dart';
@@ -33,6 +33,8 @@ class MainShellNavigationArgs {
 }
 
 class _MainShellState extends State<MainShell> {
+  final _statsNavigatorKey = GlobalKey<NavigatorState>();
+
   static const _tabs = <_TabItem>[
     _TabItem('Lịch', 'assets/images/home/tab_calendar.svg'),
     _TabItem('Quiz', 'assets/images/home/tab_quiz.svg'),
@@ -48,6 +50,17 @@ class _MainShellState extends State<MainShell> {
     _selectedIndex = index;
     _showLibrary = false;
   });
+
+  void _openGoalSettings() {
+    _selectTab(3);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _statsNavigatorKey.currentState?.pushNamed<void>('/goals-streak');
+      }
+    });
+  }
+
+  void _openQuiz() => _selectTab(1);
 
   @override
   void initState() {
@@ -70,8 +83,13 @@ class _MainShellState extends State<MainShell> {
                   : switch (_selectedIndex) {
                       0 => const CalendarScreen(),
                       1 => const QuizNavigationHost(),
-                      2 => const HomeScreen(),
-                      3 => const StatsNavigationHost(),
+                      2 => HomeScreen(
+                        onSetGoal: _openGoalSettings,
+                        onStartQuiz: _openQuiz,
+                      ),
+                      3 => StatsNavigationHost(
+                        navigatorKey: _statsNavigatorKey,
+                      ),
                       4 => const DocumentsScreen(),
                       _ => _PlaceholderTab(title: _tabs[_selectedIndex].label),
                     },
@@ -172,7 +190,7 @@ class MainShellBottomNavigationBar extends StatelessWidget {
                     for (var index = 0; index < _items.length; index++)
                       SizedBox(
                         width: itemWidth,
-                        child: index == 2
+                        child: index == selectedIndex
                             ? const SizedBox.shrink()
                             : _NavigationItem(
                                 item: _items[index],
@@ -183,19 +201,21 @@ class MainShellBottomNavigationBar extends StatelessWidget {
                   ],
                 ),
               ),
-              Positioned(
-                left: (constraints.maxWidth - 78) / 2,
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeInOutCubic,
+                left: itemWidth * selectedIndex + (itemWidth - 78) / 2,
                 top: -22,
                 width: 78,
                 height: 78,
                 child: Semantics(
                   button: true,
-                  selected: selectedIndex == 2,
-                  label: _items[2].label,
+                  selected: true,
+                  label: _items[selectedIndex].label,
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      onTap: () => onSelected(2),
+                      onTap: () => onSelected(selectedIndex),
                       customBorder: const CircleBorder(),
                       child: Stack(
                         alignment: Alignment.center,
@@ -211,9 +231,13 @@ class MainShellBottomNavigationBar extends StatelessWidget {
                             height: 62,
                           ),
                           SvgPicture.asset(
-                            _items[2].iconAsset,
+                            _items[selectedIndex].iconAsset,
                             width: 26,
                             height: 30,
+                            colorFilter: ColorFilter.mode(
+                              selectedIndex == 2 ? Colors.black : Colors.white,
+                              BlendMode.srcIn,
+                            ),
                           ),
                         ],
                       ),
@@ -254,7 +278,9 @@ class _NavigationItem extends StatelessWidget {
           item.iconAsset,
           width: 26,
           height: 26,
-          colorFilter: selected
+          colorFilter: item.label == 'Trang chủ'
+              ? const ColorFilter.mode(Colors.black, BlendMode.srcIn)
+              : selected
               ? const ColorFilter.mode(AuthColors.accent, BlendMode.srcIn)
               : null,
         ),

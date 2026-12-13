@@ -10,11 +10,6 @@ class ExamProgressScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final weeklyProgress =
-        (StatsService.examWeeklyHours / StatsService.examWeeklyHoursGoal).clamp(
-          0.0,
-          1.0,
-        );
     return AuthBackground(
       child: SafeArea(
         child: SingleChildScrollView(
@@ -24,8 +19,7 @@ class ExamProgressScreen extends StatelessWidget {
             children: [
               StatsPageHeader(
                 title: 'Tiến độ ôn thi',
-                subtitle:
-                    'Học kỳ 1 · Còn ${StatsService.examDaysRemaining} ngày',
+                subtitle: 'Theo dữ liệu kế hoạch ôn thi của bạn',
                 onBack: () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(height: 16),
@@ -42,7 +36,9 @@ class ExamProgressScreen extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${(StatsService.examOverallProgress * 100).round()}%',
+                          StatsService.examSubjects.isEmpty
+                              ? '—'
+                              : '${(StatsService.examOverallProgress * 100).round()}%',
                           style: const TextStyle(
                             fontFamily: 'Inter',
                             fontSize: 24,
@@ -54,15 +50,18 @@ class ExamProgressScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: StatsService.examOverallProgress,
-                        minHeight: 8,
-                        color: AuthColors.navy,
-                        backgroundColor: AuthColors.border,
-                      ),
-                    ),
+                    if (StatsService.examSubjects.isNotEmpty)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: StatsService.examOverallProgress,
+                          minHeight: 8,
+                          color: AuthColors.navy,
+                          backgroundColor: AuthColors.border,
+                        ),
+                      )
+                    else
+                      const Text('Chưa có dữ liệu kế hoạch ôn thi.'),
                     const SizedBox(height: 12),
                     const Text(
                       'Các môn thi đang được ôn tập',
@@ -84,33 +83,23 @@ class ExamProgressScreen extends StatelessWidget {
                             style: AuthTextStyles.label,
                           ),
                         ),
-                        Text(
-                          '${StatsService.examWeeklyHours}h / ${StatsService.examWeeklyHoursGoal}h',
+                        const Text(
+                          'Chưa có dữ liệu',
                           style: AuthTextStyles.caption,
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: weeklyProgress,
-                        minHeight: 7,
-                        color: statsSuccess,
-                        backgroundColor: AuthColors.border,
-                      ),
-                    ),
                     const SizedBox(height: 8),
-                    Text(
-                      'Còn ${(StatsService.examWeeklyHoursGoal - StatsService.examWeeklyHours).toStringAsFixed(1)} giờ để đạt mục tiêu tuần.',
-                      style: AuthTextStyles.caption,
-                    ),
+                    const Text('Chưa có thời lượng ôn thi được ghi nhận.'),
                   ],
                 ),
               ),
               const SizedBox(height: 16),
               const Text('Tiến độ theo môn', style: AuthTextStyles.label),
               const SizedBox(height: 12),
+              if (StatsService.examSubjects.isEmpty)
+                const Text('Chưa có dữ liệu theo môn học.'),
               for (
                 var index = 0;
                 index < StatsService.examSubjects.length;
@@ -128,6 +117,8 @@ class ExamProgressScreen extends StatelessWidget {
               const SizedBox(height: 18),
               const Text('Gợi ý ôn tập', style: AuthTextStyles.label),
               const SizedBox(height: 10),
+              if (StatsService.examInsights.isEmpty)
+                const Text('Chưa đủ dữ liệu để tạo gợi ý ôn tập.'),
               for (
                 var index = 0;
                 index < StatsService.examInsights.length;

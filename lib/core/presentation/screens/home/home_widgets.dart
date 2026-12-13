@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../theme/auth_theme.dart';
 import 'home_data.dart';
@@ -87,18 +87,19 @@ class StudyProgressCard extends StatelessWidget {
     required this.onQuizTap,
     required this.completedMinutes,
     required this.goalMinutes,
-    required this.quizAverage,
     required this.hasGoal,
   });
 
   final VoidCallback onQuizTap;
   final int completedMinutes;
   final int goalMinutes;
-  final int quizAverage;
   final bool hasGoal;
 
   @override
   Widget build(BuildContext context) {
+    final progress = hasGoal && goalMinutes > 0
+        ? (completedMinutes / goalMinutes).clamp(0.0, 1.0).toDouble()
+        : 0.0;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 310),
@@ -148,7 +149,9 @@ class StudyProgressCard extends StatelessWidget {
                       left: 0,
                       top: 22,
                       child: Text(
-                        hasGoal ? '$completedMinutes/$goalMinutes phút' : 'Chưa đặt mục tiêu',
+                        hasGoal
+                            ? '$completedMinutes/$goalMinutes phút'
+                            : 'Chưa đặt mục tiêu',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 20,
@@ -196,7 +199,9 @@ class StudyProgressCard extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          child: Text(hasGoal ? 'Làm Quiz ngay hôm nay' : 'Đặt mục tiêu'),
+                          child: Text(
+                            hasGoal ? 'Làm Quiz ngay hôm nay' : 'Đặt mục tiêu',
+                          ),
                         ),
                       ),
                     ),
@@ -208,13 +213,18 @@ class StudyProgressCard extends StatelessWidget {
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
-                          SvgPicture.asset(
-                            'assets/images/home/chart_bars.svg',
-                            width: 88,
-                            height: 88,
+                          SizedBox.expand(
+                            child: CircularProgressIndicator(
+                              value: progress,
+                              strokeWidth: 10,
+                              backgroundColor: const Color(0xFF566175),
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                Color(0xFFFFC400),
+                              ),
+                            ),
                           ),
                           Text(
-                            '${quizAverage.toStringAsFixed(0)}%',
+                            hasGoal ? '${(progress * 100).round()}%' : '-',
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 14,
@@ -263,18 +273,21 @@ class QuickAccessList extends StatelessWidget {
           )
         else
           SizedBox(
-          height: 143,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            itemCount: items.length,
-            separatorBuilder: (context, index) => const SizedBox(width: 25),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return QuickAccessCard(item: item, onTap: () => onItemTap(item));
-            },
+            height: 143,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              itemCount: items.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 25),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return QuickAccessCard(
+                  item: item,
+                  onTap: () => onItemTap(item),
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }
@@ -374,38 +387,40 @@ class QuickAccessCard extends StatelessWidget {
                   ),
                 ),
               ),
-              Positioned(
-                left: 17,
-                top: 96,
-                right: 12,
-                child: Text(
-                  item.detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    height: 14 / 11,
-                    fontWeight: FontWeight.w300,
-                    color: AuthColors.navy,
+              if (item.detail.isNotEmpty)
+                Positioned(
+                  left: 17,
+                  top: 96,
+                  right: 12,
+                  child: Text(
+                    item.detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 11,
+                      height: 14 / 11,
+                      fontWeight: FontWeight.w300,
+                      color: AuthColors.navy,
+                    ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 17,
-                bottom: 8,
-                width: 204,
-                height: 8,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: item.progress,
-                    backgroundColor: const Color(0xFFEDE9DD),
-                    color: item.progressColor,
-                    minHeight: 8,
+              if (!item.isRecommendation)
+                Positioned(
+                  left: 17,
+                  bottom: 8,
+                  width: 204,
+                  height: 8,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: LinearProgressIndicator(
+                      value: item.progress,
+                      backgroundColor: const Color(0xFFEDE9DD),
+                      color: item.progressColor,
+                      minHeight: 8,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -562,9 +577,11 @@ class WeeklyChart extends StatelessWidget {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            for (var index = 0;
-                                index < weekdays.length;
-                                index++)
+                            for (
+                              var index = 0;
+                              index < weekdays.length;
+                              index++
+                            )
                               _WeekdayLabel(
                                 weekdays[index],
                                 selected: index == todayIndex,
@@ -574,6 +591,14 @@ class WeeklyChart extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (values.every((value) => value <= 0))
+                    const Positioned.fill(
+                      child: Center(
+                        child: Text(
+                          'Chưa có dữ liệu hoạt động trong tuần này.',
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -658,10 +683,12 @@ class UpcomingDeadlines extends StatelessWidget {
     super.key,
     required this.items,
     required this.onSeeAllTap,
+    this.emptyMessage = 'Chưa có lịch sắp đến.',
   });
 
   final List<DeadlineItem> items;
   final VoidCallback onSeeAllTap;
+  final String emptyMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -672,28 +699,28 @@ class UpcomingDeadlines extends StatelessWidget {
             const Expanded(child: Text('Sắp đến', style: _SectionTitle.style)),
             if (items.isNotEmpty)
               TextButton(
-              onPressed: onSeeAllTap,
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFE76D6D),
-                textStyle: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 11,
-                  height: 15 / 11,
-                  fontWeight: FontWeight.w500,
+                onPressed: onSeeAllTap,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFE76D6D),
+                  textStyle: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 11,
+                    height: 15 / 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                child: const Text('Xem thêm'),
               ),
-              child: const Text('Xem thêm'),
-            ),
           ],
         ),
         const SizedBox(height: 21),
         if (items.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('Chưa có lịch sắp đến.'),
+            child: Text(emptyMessage),
           )
         else
           for (var index = 0; index < items.length; index++) ...[

@@ -13,6 +13,8 @@ import 'quiz_play_screen.dart';
 import 'quiz_result_screen.dart';
 import 'subject_quiz_screen.dart';
 import 'quiz_review_screen.dart';
+import 'user_quiz_library_screen.dart';
+import 'user_quiz_history_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/widgets/quiz_widgets.dart';
 
 class QuizNavigationHost extends StatelessWidget {
@@ -39,6 +41,8 @@ class QuizNavigationHost extends StatelessWidget {
             result: settings.arguments as QuizResult,
           ),
           '/chart' => QuizChartScreen(result: settings.arguments as QuizResult),
+          '/my-quizzes' => const UserQuizLibraryScreen(),
+          '/history' => const UserQuizHistoryScreen(),
           _ => const QuizHomeScreen(),
         };
         return MaterialPageRoute<void>(
@@ -123,6 +127,22 @@ class _QuizHomeScreenState extends ConsumerState<QuizHomeScreen> {
                     height: 30,
                   ),
                 ],
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => Navigator.of(context).pushNamed<void>('/my-quizzes'),
+                  icon: const Icon(Icons.library_books_outlined),
+                  label: const Text('Đề ôn của tôi'),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => Navigator.of(context).pushNamed<void>('/history'),
+                  icon: const Icon(Icons.history),
+                  label: const Text('Lịch sử đề'),
+                ),
               ),
               const Padding(
                 padding: EdgeInsets.only(left: 2),

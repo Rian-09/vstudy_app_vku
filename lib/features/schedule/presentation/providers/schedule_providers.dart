@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../../../ai_planner/data/datasources/mlkit_ocr_datasource.dart';
+import '../../../ai_planner/domain/entities/ocr_schedule_draft.dart';
+import '../../../ai_planner/domain/services/ocr_schedule_parser.dart';
 import '../../data/datasources/calendar_service.dart';
 import '../../data/datasources/schedule_datasource.dart';
 import '../../data/datasources/reminder_service.dart';
@@ -36,6 +40,103 @@ final scheduleRepositoryProvider = Provider<ScheduleRepository>((ref) {
   return ScheduleRepositoryImpl(dataSource);
 });
 
+final timetableImportControllerProvider =
+    StateNotifierProvider<
+      TimetableImportController,
+      AsyncValue<ImportSession?>
+    >((ref) {
+      final controller = TimetableImportController();
+      ref.onDispose(controller.dispose);
+      return controller;
+    });
+
+typedef TimetableImagePicker = Future<XFile?> Function(ImageSource source);
+
+class TimetableImportController
+    extends StateNotifier<AsyncValue<ImportSession?>> {
+  TimetableImportController({
+    TimetableImagePicker? pickImage,
+    MlKitOcrDataSource? ocr,
+    this.parser = const OcrScheduleParser(),
+  }) : _pickImage = pickImage ?? _defaultPick,
+       _ocr = ocr ?? MlKitOcrDataSource(),
+       super(const AsyncData(null));
+
+  final TimetableImagePicker _pickImage;
+  final MlKitOcrDataSource _ocr;
+  final OcrScheduleParser parser;
+
+  static Future<XFile?> _defaultPick(ImageSource source) =>
+      ImagePicker().pickImage(source: source, imageQuality: 95);
+
+  Future<ImportSession?> start(ImageSource source) async {
+    state = const AsyncLoading();
+    ImportSession? session;
+    try {
+      final image = await _pickImage(source);
+      if (image == null) {
+        session = const ImportSession(
+          sourceImage: '',
+          status: TimetableImportStatus.cancelled,
+        );
+        state = AsyncData(session);
+        return session;
+      }
+      final extension = image.name.split('.').last.toLowerCase();
+      if (!const {'jpg', 'jpeg', 'png'}.contains(extension)) {
+        session = ImportSession(
+          sourceImage: image.path,
+          status: TimetableImportStatus.failed,
+          diagnostics: const ['Chỉ hỗ trợ ảnh JPG, JPEG hoặc PNG.'],
+        );
+        state = AsyncData(session);
+        return session;
+      }
+      session = ImportSession(
+        sourceImage: image.path,
+        status: TimetableImportStatus.recognizing,
+      );
+      state = AsyncData(session);
+      final blocks = await _ocr.recognizeBlocks(image.path);
+      final result = parser.parseWeekly(blocks);
+      final status = result.draft.entries.isEmpty
+          ? TimetableImportStatus.failed
+          : TimetableImportStatus.reviewing;
+      session = session.copyWith(
+        status: status,
+        recognizedBlocks: blocks,
+        draft: result.draft,
+        diagnostics: result.diagnostics,
+      );
+      state = AsyncData(session);
+      return session;
+    } on UnsupportedError catch (error) {
+      session = ImportSession(
+        sourceImage: session?.sourceImage ?? '',
+        status: TimetableImportStatus.failed,
+        diagnostics: [
+          error.message ?? 'Quét thời khóa biểu chưa hỗ trợ trên thiết bị này.',
+        ],
+      );
+      state = AsyncData(session);
+      return session;
+    } catch (error) {
+      session = ImportSession(
+        sourceImage: session?.sourceImage ?? '',
+        status: TimetableImportStatus.failed,
+        diagnostics: [
+          'Không thể mở hoặc đọc ảnh thời khóa biểu: $error',
+          'Hãy thử chọn ảnh JPG/PNG khác hoặc nhập lịch thủ công.',
+        ],
+      );
+      state = AsyncData(session);
+      return session;
+    } finally {
+      await _ocr.dispose();
+    }
+  }
+}
+
 final getScheduleEventsUseCaseProvider = Provider(
   (ref) => GetScheduleEventsUseCase(ref.watch(scheduleRepositoryProvider)),
 );
@@ -50,6 +151,10 @@ final deleteScheduleEventUseCaseProvider = Provider(
 );
 final updateScheduleStatusUseCaseProvider = Provider(
   (ref) => UpdateScheduleStatusUseCase(ref.watch(scheduleRepositoryProvider)),
+);
+final confirmTimetableScheduleUseCaseProvider = Provider(
+  (ref) =>
+      ConfirmTimetableScheduleUseCase(ref.watch(scheduleRepositoryProvider)),
 );
 final filterScheduleEventsUseCaseProvider = Provider(
   (ref) => const FilterScheduleEventsUseCase(),

@@ -103,3 +103,60 @@ class FlashcardTopicStat {
 
   double get progress => total == 0 ? 0 : reviewed / total;
 }
+
+enum DashboardDataState { loading, ready, empty, error }
+
+@immutable
+class HomeActivityItem {
+  const HomeActivityItem({
+    required this.itemType,
+    required this.itemId,
+    required this.title,
+    required this.lastUpdatedAt,
+    required this.progress,
+    required this.resumeTarget,
+  });
+
+  final String itemType;
+  final String itemId;
+  final String title;
+  final DateTime lastUpdatedAt;
+  final double progress;
+  final String resumeTarget;
+}
+
+@immutable
+class ActivityDuration {
+  const ActivityDuration({
+    required this.activityType,
+    required this.durationSeconds,
+  });
+
+  final String activityType;
+  final int durationSeconds;
+}
+
+@immutable
+class DashboardSnapshot {
+  const DashboardSnapshot({
+    required this.userId,
+    required this.statisticsPeriod,
+    required this.dataState,
+    required this.totalForegroundSeconds,
+    required this.goalMinutes,
+    this.activityBreakdown = const [],
+    this.quickAccessItems = const [],
+    this.popularFallbackItems = const [],
+    this.statisticValue,
+  });
+
+  final String userId;
+  final StatsPeriod statisticsPeriod;
+  final DashboardDataState dataState;
+  final int totalForegroundSeconds;
+  final int goalMinutes;
+  final List<ActivityDuration> activityBreakdown;
+  final List<HomeActivityItem> quickAccessItems;
+  final List<HomeActivityItem> popularFallbackItems;
+  final num? statisticValue;
+}

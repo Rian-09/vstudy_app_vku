@@ -1,20 +1,28 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
-import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
 import 'package:flutter_application_1/features/ai_planner/data/models/ai_models.dart';
 import 'package:flutter_application_1/features/ai_planner/presentation/providers/ai_planner_providers.dart';
 import 'package:flutter_application_1/features/ai_planner/presentation/widgets/ai_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../../progress/data/datasources/study_activity_sync_service.dart';
+import '../../../progress/data/models/active_interval_clock.dart';
 
 class AiSummaryScreen extends ConsumerStatefulWidget {
-  const AiSummaryScreen({super.key, required this.request});
-  final AiSummaryRequest request;
+  const AiSummaryScreen({super.key, this.request, this.summaryId})
+    : assert(request != null || summaryId != null);
+  final AiSummaryRequest? request;
+  final String? summaryId;
   @override
   ConsumerState<AiSummaryScreen> createState() => _AiSummaryScreenState();
 }
 
-class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
+class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen>
+    with WidgetsBindingObserver {
+  final ActiveIntervalClock _activityClock = ActiveIntervalClock();
+  Future<void> _activityWriteQueue = Future<void>.value();
   int _tab = 0;
   bool _isLoading = true;
   String? _error;
@@ -23,7 +31,52 @@ class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startActivityInterval();
     _runSummary();
+  }
+
+  void _startActivityInterval() {
+    if (_activityClock.isRunning) return;
+    _activityClock.start(
+      DateTime.now(),
+      clientEventId: StudyActivitySyncService.newClientEventId(),
+    );
+  }
+
+  void _closeActivityInterval() {
+    final interval = _activityClock.stop(DateTime.now());
+    if (interval == null) return;
+    _activityWriteQueue = _activityWriteQueue.then((_) async {
+      try {
+        await StudyActivitySyncService.instance.recordStudyInterval(
+          activityType: 'summary',
+          startedAt: interval.startedAt,
+          endedAt: interval.endedAt,
+          clientEventId: interval.clientEventId,
+        );
+      } catch (error) {
+        StudyActivitySyncService.instance.reportLocalError(error);
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startActivityInterval();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _closeActivityInterval();
+    }
+  }
+
+  @override
+  void dispose() {
+    _closeActivityInterval();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _runSummary() async {
@@ -31,14 +84,32 @@ class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
       _isLoading = true;
       _error = null;
     });
+    if (widget.summaryId case final id?) {
+      final result = await ref.read(aiSummaryHistoryUseCaseProvider).call();
+      if (!mounted) return;
+      result.match(
+        (failure) => setState(() {
+          _error = failure.message;
+          _isLoading = false;
+        }),
+        (items) => setState(() {
+          _summary = items.where((item) => item.summaryId == id).firstOrNull;
+          _error = _summary == null ? 'Không tìm thấy bản tóm tắt này.' : null;
+          _isLoading = false;
+        }),
+      );
+      return;
+    }
+    final request = widget.request!;
     final result = await ref
         .read(aiSummaryUseCaseProvider)
         .call(
-          title: widget.request.title,
-          documentId: widget.request.documentId,
-          fileName: widget.request.fileName,
-          contentType: widget.request.contentType,
-          bytes: widget.request.bytes,
+          title: request.title,
+          documentId: request.documentId,
+          fileName: request.fileName,
+          contentType: request.contentType,
+          bytes: request.bytes,
+          extractedText: request.extractedText,
         );
     if (!mounted) return;
     result.match(
@@ -175,7 +246,9 @@ class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _summary?.title ?? widget.request.title,
+                                _summary?.title ??
+                                    widget.request?.title ??
+                                    'Tóm tắt tài liệu',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -284,7 +357,9 @@ class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
                           ),
                           const SizedBox(height: 10),
                           SelectableText(
-                            _summary?.content ?? '',
+                            _tab == 0
+                                ? (_summary?.content ?? '')
+                                : (_summary?.detailedContent ?? ''),
                             style: const TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 13,
@@ -297,10 +372,12 @@ class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
                     ),
                   ] else ...[
                     _card(
-                      child: const Text(
-                        'Sơ đồ tư duy chưa được tạo cho bản tóm tắt này.',
-                        textAlign: TextAlign.center,
-                      ),
+                      child: _summary?.mindMap == null
+                          ? const Text(
+                              'Bản tóm tắt cũ chưa có sơ đồ tư duy. Hãy tạo lại để sinh sơ đồ.',
+                              textAlign: TextAlign.center,
+                            )
+                          : _MindMapView(node: _summary!.mindMap!),
                     ),
                   ],
                   if (!_isLoading && _error == null && _summary != null)
@@ -313,23 +390,54 @@ class _AiSummaryScreenState extends ConsumerState<AiSummaryScreen> {
                       ),
                     ),
                   const SizedBox(height: 20),
-                  PrimaryButton(
-                    label: 'Tạo flashcard',
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) =>
-                          const SuccessPopup(message: 'Đã tạo flashcard!'),
-                    ),
-                    height: 54,
-                    borderRadius: 20,
-                    showArrow: false,
-                  ),
                 ],
               ),
             ),
           ),
         ],
       ),
+    ),
+  );
+}
+
+class _MindMapView extends StatelessWidget {
+  const _MindMapView({required this.node, this.depth = 0});
+
+  final AiMindMapNode node;
+  final int depth;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(left: depth == 0 ? 0 : 14, bottom: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: depth == 0 ? aiNavy : const Color(0xFFEFE8D8),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            node.label,
+            style: TextStyle(
+              color: depth == 0 ? Colors.white : aiNavy,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        if (node.children.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final child in node.children)
+                  _MindMapView(node: child, depth: depth + 1),
+              ],
+            ),
+          ),
+      ],
     ),
   );
 }
