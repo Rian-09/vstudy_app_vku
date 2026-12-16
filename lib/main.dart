@@ -25,6 +25,7 @@ import 'features/schedule/data/models/calendar_event.dart';
 import 'features/schedule/presentation/screens/event_detail_screen.dart';
 import 'features/schedule/presentation/screens/event_form_screen.dart';
 import 'features/schedule/presentation/screens/schedule_changes_screen.dart';
+import 'features/schedule/presentation/screens/voice_assistant_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,6 +98,7 @@ class MyApp extends StatelessWidget {
             event: ModalRoute.of(context)?.settings.arguments as CalendarEvent?,
           ),
           '/calendar/changes': (context) => const ScheduleChangesScreen(),
+          '/voice': (context) => const VoiceAssistantScreen(),
           '/calendar/event-detail': (context) {
             final eventId =
                 ModalRoute.of(context)!.settings.arguments as String;
