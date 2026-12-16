@@ -1,0 +1,57 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="14dp"
+    android:background="#FFF8E1">
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Ngày mai"
+        android:textColor="#F4B400"
+        android:textStyle="bold"
+        android:textSize="16sp" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="LỊCH HỌC"
+        android:textColor="#168C75"
+        android:textStyle="bold"
+        android:textSize="11sp" />
+    <TextView
+        android:id="@+id/widget_classes"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="3"
+        android:textColor="#263238"
+        android:textSize="12sp" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="DEADLINE"
+        android:textColor="#D64545"
+        android:textStyle="bold"
+        android:textSize="11sp" />
+    <TextView
+        android:id="@+id/widget_dues"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="#263238"
+        android:textSize="12sp" />
+    <ImageButton
+        android:id="@+id/widget_mic"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="end"
+        android:contentDescription="Mở trợ lý giọng nói"
+        android:src="@android:drawable/ic_btn_speak_now"
+        android:tint="#168C75"
+        android:backgroundTint="#FFFF00" />
+</LinearLayout>

@@ -13,6 +13,7 @@ import '../../data/datasources/calendar_service.dart';
 import '../../data/datasources/ai_timetable_scanner.dart';
 import '../../data/datasources/schedule_datasource.dart';
 import '../../data/datasources/reminder_service.dart';
+import '../../data/datasources/widget_updater.dart';
 import '../../data/models/calendar_event.dart';
 import '../../data/datasources/offline_schedule_datasource.dart';
 import '../../data/local/schedule_database.dart';
@@ -194,6 +195,7 @@ final scheduleControllerProvider =
         updateEvent: ref.watch(updateScheduleEventUseCaseProvider),
         deleteEvent: ref.watch(deleteScheduleEventUseCaseProvider),
         reminderService: ReminderService.instance,
+        widgetUpdater: const WidgetUpdater(),
         updateStatus: ref.watch(updateScheduleStatusUseCaseProvider),
         filterEvents: ref.watch(filterScheduleEventsUseCaseProvider),
       );
@@ -209,6 +211,7 @@ class ScheduleController
     required this._updateEvent,
     required this._deleteEvent,
     required this._reminderService,
+    required this._widgetUpdater,
     required this._updateStatus,
     required this._filterEvents,
   }) : super(const AsyncLoading());
@@ -218,6 +221,7 @@ class ScheduleController
   final UpdateScheduleEventUseCase _updateEvent;
   final DeleteScheduleEventUseCase _deleteEvent;
   final ReminderService _reminderService;
+  final WidgetUpdater _widgetUpdater;
   final UpdateScheduleStatusUseCase _updateStatus;
   final FilterScheduleEventsUseCase _filterEvents;
 
@@ -226,6 +230,7 @@ class ScheduleController
     try {
       final events = await _getEvents();
       state = AsyncData(_sortedModels(events));
+      await _widgetUpdater.update(events);
       // Restore pending reminders for existing calendar items after app start.
       // The Android boot receiver also restores alarms after a device reboot.
       if (await _reminderService.notificationConsent == true) {
@@ -265,6 +270,7 @@ class ScheduleController
       await _updateStatus(id, status);
       final events = await _getEvents();
       state = AsyncData(_sortedModels(events));
+      await _widgetUpdater.update(events);
       return true;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);

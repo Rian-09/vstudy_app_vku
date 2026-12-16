@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:workmanager/workmanager.dart';
 
 import 'core/presentation/app_route_observer.dart';
 import 'core/presentation/main_shell.dart';
@@ -27,6 +29,16 @@ import 'features/schedule/presentation/screens/event_form_screen.dart';
 import 'features/schedule/presentation/screens/schedule_changes_screen.dart';
 import 'features/schedule/presentation/screens/voice_assistant_screen.dart';
 
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+@pragma('vm:entry-point')
+void widgetBackgroundDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    await HomeWidget.updateWidget(androidName: 'VStudyWidgetProvider');
+    return true;
+  });
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const url = String.fromEnvironment('SUPABASE_URL');
@@ -35,7 +47,24 @@ Future<void> main() async {
     await Supabase.initialize(url: url, publishableKey: anonKey);
   }
   await ReminderService.instance.initialize();
+  await Workmanager().initialize(widgetBackgroundDispatcher);
+  await Workmanager().registerPeriodicTask(
+    'vstudy-widget-refresh',
+    'vstudyWidgetRefresh',
+    frequency: const Duration(minutes: 15),
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+  );
   runApp(const MyApp());
+  HomeWidget.widgetClicked.listen((uri) {
+    if (uri?.host == 'voice') appNavigatorKey.currentState?.pushNamed('/voice');
+  });
+  HomeWidget.initiallyLaunchedFromHomeWidget().then((uri) {
+    if (uri?.host == 'voice') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        appNavigatorKey.currentState?.pushNamed('/voice');
+      });
+    }
+  });
 }
 
 class MyApp extends StatelessWidget {
@@ -46,6 +75,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ProviderScope(
       child: MaterialApp(
+        navigatorKey: appNavigatorKey,
         title: 'Flutter Demo',
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [Locale('vi'), Locale('en')],
