@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/gmail/v1.dart' as gmail;
+import 'package:googleapis/calendar/v3.dart' as calendar;
 
 import '../../domain/entities/schedule_mail.dart';
 
@@ -29,6 +30,7 @@ const _mailKeywords = <String>[
 class GoogleGmailDataSource {
   final GoogleSignIn _signIn = GoogleSignIn.instance;
   gmail.GmailApi? _api;
+  calendar.CalendarApi? _calendarApi;
   bool _initialized = false;
 
   Future<String> connect() async {
@@ -47,6 +49,9 @@ class GoogleGmailDataSource {
         gmailScopes,
       );
       _api = gmail.GmailApi(authorization.authClient(scopes: gmailScopes));
+      _calendarApi = calendar.CalendarApi(
+        authorization.authClient(scopes: gmailScopes),
+      );
       return email;
     } catch (_) {
       await _signIn.signOut();
@@ -56,13 +61,19 @@ class GoogleGmailDataSource {
 
   Future<void> disconnect() async {
     _api = null;
+    _calendarApi = null;
     await _signIn.signOut();
   }
 
+  calendar.CalendarApi get calendarApi =>
+      _calendarApi ??
+      (throw StateError('Hãy kết nối Google trước khi đồng bộ lịch.'));
+
   Future<List<ScheduleMail>> fetch(DateTime since) async {
     final api = _api;
-    if (api == null)
+    if (api == null) {
       throw StateError('Hãy kết nối Google trước khi quét mail.');
+    }
     final after = '${since.year}/${since.month}/${since.day}';
     final terms = _mailKeywords.map((word) => 'subject:"$word"').join(' ');
     final senders = vkuScheduleSenders

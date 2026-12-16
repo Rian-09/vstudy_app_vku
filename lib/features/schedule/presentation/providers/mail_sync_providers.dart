@@ -5,6 +5,7 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/datasources/google_gmail_data_source.dart';
 import '../../data/datasources/schedule_change_notification_service.dart';
 import '../../data/repositories/google_gmail_repository_impl.dart';
+import '../../data/repositories/google_calendar_sync_service.dart';
 import '../../data/repositories/shared_preferences_schedule_occurrence_override_repository.dart';
 import '../../data/repositories/supabase_schedule_change_repository.dart';
 import '../../domain/entities/schedule_change.dart';
@@ -65,6 +66,14 @@ final fetchRelevantMailsUseCaseProvider = Provider(
     processed: ref.watch(processedMailRepositoryProvider),
     extractor: ref.watch(scheduleMailExtractionRepositoryProvider),
     changes: ref.watch(scheduleChangeRepositoryProvider),
+  ),
+);
+
+final googleCalendarSyncServiceProvider = Provider(
+  (ref) => GoogleCalendarSyncService(
+    google: ref.watch(googleGmailDataSourceProvider),
+    schedules: ref.watch(scheduleRepositoryProvider),
+    client: Supabase.instance.client,
   ),
 );
 

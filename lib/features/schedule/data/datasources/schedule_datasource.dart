@@ -141,6 +141,7 @@ class SupabaseScheduleDataSource implements ScheduleDataSource {
       reminder: row['reminder_label'] as String? ?? 'Không nhắc trước',
       checklist: checklist,
       status: _statusFromRow(row['status'] as String?),
+      updatedAt: DateTime.tryParse(row['updated_at'] as String? ?? '')?.toUtc(),
     );
   }
 

@@ -47,6 +47,18 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
     }
   }
 
+  Future<void> _syncCalendar() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(googleCalendarSyncServiceProvider).sync();
+      if (mounted) _message('Đã đồng bộ lịch V-STUDY lên Google Calendar.');
+    } catch (error) {
+      if (mounted) _message('Không thể đồng bộ Google Calendar: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _confirm(ScheduleChange change) async {
     setState(() => _busy = true);
     try {
@@ -124,6 +136,17 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy || !_connected ? null : _syncCalendar,
+                      icon: const Icon(Icons.calendar_month),
+                      label: const Text('Đồng bộ Google Calendar'),
+                    ),
                   ),
                 ),
                 Expanded(

@@ -18,8 +18,7 @@ class OfflineScheduleDataSource implements ScheduleDataSource {
   final SupabaseClient client;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
-  SupabaseScheduleDataSource get _remote =>
-      SupabaseScheduleDataSource(client);
+  SupabaseScheduleDataSource get _remote => SupabaseScheduleDataSource(client);
 
   void startAutoSync() {
     _connectivitySubscription ??= Connectivity().onConnectivityChanged.listen((
@@ -117,15 +116,20 @@ class OfflineScheduleDataSource implements ScheduleDataSource {
     if (client.auth.currentUser == null) return;
     final now = DateTime.now().toUtc();
     final operations = (await database.pendingOperations())
-        .where((operation) =>
-            operation.nextRetryAt == null || !operation.nextRetryAt!.isAfter(now))
+        .where(
+          (operation) =>
+              operation.nextRetryAt == null ||
+              !operation.nextRetryAt!.isAfter(now),
+        )
         .toList(growable: false);
     for (final operation in operations) {
       try {
         if (operation.operation == 'delete') {
           await _remote.deleteEvent(operation.entityId);
         } else {
-          await _remote.upsertEvent(_fromPayload(jsonDecode(operation.payload)));
+          await _remote.upsertEvent(
+            _fromPayload(jsonDecode(operation.payload)),
+          );
         }
         await database.removeOperation(operation.id);
       } catch (_) {
@@ -164,6 +168,7 @@ class OfflineScheduleDataSource implements ScheduleDataSource {
     reminder: row.reminder,
     checklist: (jsonDecode(row.checklistJson) as List).cast<String>(),
     status: ScheduleEventStatus.values.byName(row.status),
+    updatedAt: row.updatedAt.toUtc(),
   );
 
   Map<String, dynamic> _toPayload(ScheduleEvent event) => {
@@ -180,6 +185,7 @@ class OfflineScheduleDataSource implements ScheduleDataSource {
     'reminder': event.reminder,
     'checklist': event.checklist,
     'status': event.status.name,
+    'updated_at': event.updatedAt?.toUtc().toIso8601String(),
   };
 
   ScheduleEvent _fromPayload(dynamic raw) {
@@ -198,6 +204,8 @@ class OfflineScheduleDataSource implements ScheduleDataSource {
       reminder: data['reminder'] as String,
       checklist: (data['checklist'] as List).cast<String>(),
       status: ScheduleEventStatus.values.byName(data['status'] as String),
+      updatedAt: DateTime.tryParse(data['updated_at'] as String? ?? '')
+          ?.toUtc(),
     );
   }
 }
