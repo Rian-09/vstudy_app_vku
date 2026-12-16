@@ -8,6 +8,7 @@ import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
 import 'package:flutter_application_1/features/auth/presentation/providers/auth_providers.dart';
 import 'package:flutter_application_1/features/auth/presentation/widgets/profile_widgets.dart';
 import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart';
+import 'package:flutter_application_1/features/schedule/presentation/providers/mail_sync_providers.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -190,6 +191,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       SettingTile(
                         badgeAsset:
                             'assets/images/profile/setting_badge_password.svg',
+                        iconAsset: 'assets/images/profile/setting_notification.svg',
+                        title: 'Kết nối Google để quét mail lịch học',
+                        onTap: _connectGoogle,
+                      ),
+                      SvgPicture.asset(
+                        'assets/images/profile/settings_divider.svg',
+                        width: 356,
+                        height: 1,
+                      ),
+                      SettingTile(
+                        badgeAsset:
+                            'assets/images/profile/setting_badge_password.svg',
                         iconAsset: 'assets/images/profile/setting_password.svg',
                         title: 'Đổi mật khẩu',
                         onTap: () =>
@@ -228,6 +241,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _connectGoogle() async {
+    try {
+      final email = await ref.read(gmailRepositoryProvider).connect();
+      if (mounted) _showMessage('Đã kết nối tài khoản $email.');
+    } catch (error) {
+      if (mounted) _showMessage('Không thể kết nối Google: $error');
+    }
   }
 
   Future<void> _openEditProfile() async {
