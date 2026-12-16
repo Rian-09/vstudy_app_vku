@@ -32,13 +32,17 @@ class ScheduleChangeNotificationService {
           >();
       await ios?.requestPermissions(alert: true, badge: true, sound: true);
       final first = changes.first;
+      final sender = _senderIdentity(first['sender'] as String? ?? '');
       final extra = changes.length > 1
           ? ' và ${changes.length - 1} thay đổi khác'
           : '';
       await _plugin.show(
         id: 913042,
-        title: 'V-STUDY: ${_changeLabel(first['type'])}',
-        body: '${_changeSummary(first)}$extra. Mở ứng dụng để xác nhận.',
+        title: sender.$1.isEmpty
+            ? 'V-STUDY: ${_changeLabel(first['type'])}'
+            : 'V-STUDY · ${sender.$1}',
+        body:
+            '${_changeSummary(first)}${sender.$2.isEmpty ? '' : ' · ${sender.$2}'}$extra. Mở ứng dụng để xem.',
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
             'vstudy_schedule_changes',
@@ -53,6 +57,24 @@ class ScheduleChangeNotificationService {
     } catch (error) {
       debugPrint('Could not show schedule change notification: $error');
     }
+  }
+
+  (String, String) _senderIdentity(String sender) {
+    final email =
+        RegExp(r'<([^<>\s]+@[^<>\s]+)>').firstMatch(sender)?.group(1) ??
+        RegExp(
+          r'[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}',
+          caseSensitive: false,
+        ).firstMatch(sender)?.group(0) ??
+        '';
+    final displayName = sender
+        .replaceAll(RegExp(r'<[^<>]*>'), '')
+        .replaceAll(RegExp(r'["\u201c\u201d]'), '')
+        .trim();
+    final name = displayName.isEmpty || displayName == email
+        ? (email.isEmpty ? 'Người gửi' : email)
+        : displayName;
+    return (name, email);
   }
 
   String _changeLabel(Object? type) => switch (type) {

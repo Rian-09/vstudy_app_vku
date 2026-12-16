@@ -44,7 +44,11 @@ class FetchRelevantMails {
           ),
         );
       if (accepted.isNotEmpty) {
-        changes.add({...accepted.first, 'gmail_message_id': mail.messageId});
+        changes.add({
+          ...accepted.first,
+          'gmail_message_id': mail.messageId,
+          'sender': mail.sender,
+        });
       }
       // Persist extracted fields only. The source email body is never stored.
       final repository = _changes;

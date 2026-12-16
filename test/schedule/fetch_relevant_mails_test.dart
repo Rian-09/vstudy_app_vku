@@ -34,7 +34,13 @@ void main() {
       subjects: const ['Mạng máy tính'],
     );
 
-    expect(first, [{'type': 'cancel', 'gmail_message_id': 'gmail-1'}]);
+    expect(first, [
+      {
+        'type': 'cancel',
+        'gmail_message_id': 'gmail-1',
+        'sender': 'dao_tao@vku.udn.vn',
+      },
+    ]);
     expect(second, isEmpty);
     expect(extractionCount, 1);
   });
