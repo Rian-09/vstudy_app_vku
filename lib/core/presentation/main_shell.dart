@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../features/documents/presentation/screens/documents_screen.dart';
 import '../../../features/documents/presentation/screens/library_screen.dart';
+import '../../../features/auth/presentation/providers/auth_providers.dart';
 import '../../../features/progress/presentation/screens/stats_menu_screen.dart';
 import '../../../features/quiz/presentation/screens/quiz_home_screen.dart';
 import '../../../features/schedule/presentation/screens/calendar_screen.dart';
@@ -180,7 +181,12 @@ class _ScheduleMailAutoScannerState
   }
 
   @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
+  Widget build(BuildContext context) {
+    ref.listen(currentUserProvider, (previous, next) {
+      if (next?.id != null && previous?.id != next?.id) _scanIfDue();
+    });
+    return const SizedBox.shrink();
+  }
 }
 
 class MainShellBottomNavigationBar extends StatelessWidget {
