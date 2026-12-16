@@ -2,6 +2,7 @@ import '../entities/schedule_mail.dart';
 
 abstract interface class GmailRepository {
   Future<String> connect();
+  Future<bool> restoreConnection();
   Future<void> disconnect();
   Future<List<ScheduleMail>> fetchRelevantMails(DateTime since);
 }

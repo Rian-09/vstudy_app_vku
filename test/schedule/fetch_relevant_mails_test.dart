@@ -46,6 +46,8 @@ class _GmailRepository implements GmailRepository {
   @override
   Future<String> connect() async => 'student@vku.udn.vn';
   @override
+  Future<bool> restoreConnection() async => false;
+  @override
   Future<void> disconnect() async {}
   @override
   Future<List<ScheduleMail>> fetchRelevantMails(DateTime since) async => mails;

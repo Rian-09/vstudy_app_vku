@@ -13,6 +13,9 @@ class GoogleGmailRepositoryImpl implements GmailRepository {
   Future<String> connect() => _source.connect();
 
   @override
+  Future<bool> restoreConnection() => _source.restoreConnection();
+
+  @override
   Future<void> disconnect() => _source.disconnect();
 
   @override

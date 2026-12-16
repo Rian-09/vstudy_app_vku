@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -87,5 +88,39 @@ Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
   );
   await ScheduleChangeNotificationService.instance.showDetected(result.length);
   ref.invalidate(pendingScheduleChangesProvider(user.id));
+  final preferences = await SharedPreferences.getInstance();
+  await preferences.setInt(
+    'schedule_mail_auto_scan_${user.id}',
+    DateTime.now().millisecondsSinceEpoch,
+  );
   return result;
+}
+
+bool _automaticMailScanRunning = false;
+
+/// Runs only after an explicit Google connection and at most once every 6 hours.
+Future<void> maybeAutoScanScheduleMails(WidgetRef ref) async {
+  if (_automaticMailScanRunning) return;
+  final user = ref.read(currentUserProvider);
+  if (user == null) return;
+  final preferences = await SharedPreferences.getInstance();
+  final scanKey = 'schedule_mail_auto_scan_${user.id}';
+  final lastScan = preferences.getInt(scanKey) ?? 0;
+  final now = DateTime.now();
+  if (now.millisecondsSinceEpoch - lastScan <
+      const Duration(hours: 6).inMilliseconds) {
+    return;
+  }
+  _automaticMailScanRunning = true;
+  try {
+    final restored = await ref
+        .read(gmailRepositoryProvider)
+        .restoreConnection();
+    if (!restored) return;
+    await scanScheduleMails(ref);
+  } catch (_) {
+    // Automatic sync must never interrupt app startup or foreground use.
+  } finally {
+    _automaticMailScanRunning = false;
+  }
 }

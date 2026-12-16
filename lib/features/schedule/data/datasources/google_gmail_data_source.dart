@@ -4,6 +4,7 @@ import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sig
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/gmail/v1.dart' as gmail;
 import 'package:googleapis/calendar/v3.dart' as calendar;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/entities/schedule_mail.dart';
 
@@ -32,6 +33,8 @@ class GoogleGmailDataSource {
   gmail.GmailApi? _api;
   calendar.CalendarApi? _calendarApi;
   bool _initialized = false;
+  static const _consentKey = 'schedule_google_consent_granted';
+  static const _emailKey = 'schedule_google_account_email';
 
   Future<String> connect() async {
     if (!_initialized) {
@@ -52,6 +55,9 @@ class GoogleGmailDataSource {
       _calendarApi = calendar.CalendarApi(
         authorization.authClient(scopes: gmailScopes),
       );
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_consentKey, true);
+      await preferences.setString(_emailKey, email);
       return email;
     } catch (_) {
       await _signIn.signOut();
@@ -59,10 +65,37 @@ class GoogleGmailDataSource {
     }
   }
 
+  /// Reuses previously granted consent without showing a sign-in or consent UI.
+  Future<bool> restoreConnection() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getBool(_consentKey) != true) return false;
+    if (!_initialized) {
+      await _signIn.initialize(serverClientId: googleServerClientId);
+      _initialized = true;
+    }
+    final pending = _signIn.attemptLightweightAuthentication();
+    if (pending == null) return false;
+    final account = await pending;
+    if (account == null ||
+        !account.email.toLowerCase().endsWith('@vku.udn.vn')) {
+      return false;
+    }
+    final authorization = await account.authorizationClient
+        .authorizationForScopes(gmailScopes);
+    if (authorization == null) return false;
+    final authClient = authorization.authClient(scopes: gmailScopes);
+    _api = gmail.GmailApi(authClient);
+    _calendarApi = calendar.CalendarApi(authClient);
+    return true;
+  }
+
   Future<void> disconnect() async {
     _api = null;
     _calendarApi = null;
     await _signIn.signOut();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_consentKey);
+    await preferences.remove(_emailKey);
   }
 
   calendar.CalendarApi get calendarApi =>

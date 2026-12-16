@@ -7,6 +7,7 @@ import '../../../features/documents/presentation/screens/library_screen.dart';
 import '../../../features/progress/presentation/screens/stats_menu_screen.dart';
 import '../../../features/quiz/presentation/screens/quiz_home_screen.dart';
 import '../../../features/schedule/presentation/screens/calendar_screen.dart';
+import '../../../features/schedule/presentation/providers/mail_sync_providers.dart';
 import '../theme/auth_theme.dart';
 import '../widgets/auth_widgets.dart';
 import '../widgets/offline_banner.dart';
@@ -76,6 +77,7 @@ class _MainShellState extends State<MainShell> {
         backgroundColor: Colors.transparent,
         body: Column(
           children: [
+            const _ScheduleMailAutoScanner(),
             const OfflineBanner(),
             Expanded(
               child: _showLibrary
@@ -136,6 +138,43 @@ class _MainShellState extends State<MainShell> {
       ),
     );
   }
+}
+
+class _ScheduleMailAutoScanner extends ConsumerStatefulWidget {
+  const _ScheduleMailAutoScanner();
+
+  @override
+  ConsumerState<_ScheduleMailAutoScanner> createState() =>
+      _ScheduleMailAutoScannerState();
+}
+
+class _ScheduleMailAutoScannerState
+    extends ConsumerState<_ScheduleMailAutoScanner>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scanIfDue());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _scanIfDue();
+  }
+
+  Future<void> _scanIfDue() async {
+    if (mounted) await maybeAutoScanScheduleMails(ref);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 class MainShellBottomNavigationBar extends StatelessWidget {

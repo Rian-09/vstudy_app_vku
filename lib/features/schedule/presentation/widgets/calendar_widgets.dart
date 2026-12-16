@@ -183,55 +183,70 @@ class DayTimeline extends StatelessWidget {
     }
     return SizedBox(
       height: _gridHeight,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          for (var hour = 0; hour < 24; hour++)
-            Positioned(
-              top: hour * 28.5,
-              left: 0,
-              right: 0,
-              height: 28.5,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 61,
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Text(
-                        '${hour.toString().padLeft(2, '0')}:00',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 11,
-                          color: _calendarNavy,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final lanes = _layoutOverlappingEvents(events);
+          const eventLeft = 70.0;
+          const rightPadding = 17.0;
+          final availableWidth =
+              constraints.maxWidth - eventLeft - rightPadding;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              for (var hour = 0; hour < 24; hour++)
+                Positioned(
+                  top: hour * 28.5,
+                  left: 0,
+                  right: 0,
+                  height: 28.5,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 61,
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: Text(
+                            '${hour.toString().padLeft(2, '0')}:00',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 11,
+                              color: _calendarNavy,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Container(
-                        height: 1,
-                        color: const Color(0xFF9A9A9A),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: Container(
+                            height: 1,
+                            color: const Color(0xFF9A9A9A),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          for (final event in events)
-            Positioned(
-              left: 70,
-              right: 17,
-              top: _timePosition(event.startTime),
-              height: math.max(54, event.duration.inMinutes / 60 * 28.5),
-              child: EventBlock(event: event, onTap: () => onEventTap(event)),
-            ),
-        ],
+                ),
+              for (final event in events)
+                Positioned(
+                  left:
+                      eventLeft +
+                      lanes[event.id]!.index *
+                          (availableWidth / lanes[event.id]!.count),
+                  width: availableWidth / lanes[event.id]!.count - 3,
+                  top: _timePosition(event.startTime),
+                  height: math.max(54, event.duration.inMinutes / 60 * 28.5),
+                  child: EventBlock(
+                    event: event,
+                    onTap: () => onEventTap(event),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -331,21 +346,11 @@ class WeekGrid extends StatelessWidget {
                       ),
                     ),
                   for (var dayIndex = 0; dayIndex < 7; dayIndex++)
-                    for (final event in _eventsForDay(dayIndex))
-                      Positioned(
-                        left: timeColumnWidth + dayIndex * dayColumnWidth + 2,
-                        width: dayColumnWidth - 4,
-                        top: _timePosition(event.startTime),
-                        height: math.max(
-                          42,
-                          event.duration.inMinutes / 60 * 28.5,
-                        ),
-                        child: EventBlock(
-                          event: event,
-                          compact: true,
-                          onTap: () => onEventTap(event),
-                        ),
-                      ),
+                    ..._weekDayEventWidgets(
+                      dayIndex: dayIndex,
+                      dayColumnWidth: dayColumnWidth,
+                      timeColumnWidth: timeColumnWidth,
+                    ),
                 ],
               );
             },
@@ -366,7 +371,83 @@ class WeekGrid extends StatelessWidget {
         )
         .toList();
   }
+
+  List<Widget> _weekDayEventWidgets({
+    required int dayIndex,
+    required double dayColumnWidth,
+    required double timeColumnWidth,
+  }) {
+    final dayEvents = _eventsForDay(dayIndex);
+    final lanes = _layoutOverlappingEvents(dayEvents);
+    return [
+      for (final event in dayEvents)
+        (() {
+          final lane = lanes[event.id]!;
+          final width = (dayColumnWidth - 4) / lane.count;
+          return Positioned(
+            left:
+                timeColumnWidth +
+                dayIndex * dayColumnWidth +
+                2 +
+                lane.index * width,
+            width: width - 1,
+            top: _timePosition(event.startTime),
+            height: math.max(42, event.duration.inMinutes / 60 * 28.5),
+            child: EventBlock(
+              event: event,
+              compact: true,
+              onTap: () => onEventTap(event),
+            ),
+          );
+        })(),
+    ];
+  }
 }
+
+class _EventLane {
+  const _EventLane(this.index, this.count);
+  final int index;
+  final int count;
+}
+
+Map<String, _EventLane> _layoutOverlappingEvents(List<CalendarEvent> events) {
+  final sorted = [...events]
+    ..sort((a, b) => _minutes(a).compareTo(_minutes(b)));
+  final result = <String, _EventLane>{};
+  var start = 0;
+  while (start < sorted.length) {
+    var end = start + 1;
+    var clusterEnd = _minutesEnd(sorted[start]);
+    while (end < sorted.length && _minutes(sorted[end]) < clusterEnd) {
+      clusterEnd = math.max(clusterEnd, _minutesEnd(sorted[end]));
+      end++;
+    }
+    final cluster = sorted.sublist(start, end);
+    final laneEnds = <int>[];
+    final assignments = <CalendarEvent, int>{};
+    for (final event in cluster) {
+      final eventStart = _minutes(event);
+      var lane = laneEnds.indexWhere((value) => value <= eventStart);
+      if (lane < 0) {
+        lane = laneEnds.length;
+        laneEnds.add(_minutesEnd(event));
+      } else {
+        laneEnds[lane] = _minutesEnd(event);
+      }
+      assignments[event] = lane;
+    }
+    for (final event in cluster) {
+      result[event.id] = _EventLane(assignments[event]!, laneEnds.length);
+    }
+    start = end;
+  }
+  return result;
+}
+
+int _minutes(CalendarEvent event) =>
+    event.startTime.hour * 60 + event.startTime.minute;
+int _minutesEnd(CalendarEvent event) =>
+    event.endTime.hour * 60 + event.endTime.minute;
 
 class _WeekDateCell extends StatelessWidget {
   const _WeekDateCell({

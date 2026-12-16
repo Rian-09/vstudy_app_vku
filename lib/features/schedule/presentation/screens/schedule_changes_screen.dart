@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,17 +20,39 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
   bool _busy = false;
   bool _connected = false;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final restored = await ref.read(gmailRepositoryProvider).restoreConnection();
+        if (mounted && restored) setState(() => _connected = true);
+      } catch (_) {
+        // Keep the disconnected state if Google cannot restore silently.
+      }
+    });
+  }
+
   Future<void> _connect() async {
     setState(() => _busy = true);
     try {
       final email = await ref.read(gmailRepositoryProvider).connect();
       if (!mounted) return;
       setState(() => _connected = true);
-      _message('Đã kết nối $email. Bạn có thể quét email lịch học.');
+      _message('Đã kết nối $email. Đang tự động kiểm tra email lịch học.');
+      unawaited(_scanAfterConnection());
     } catch (error) {
       if (mounted) _message('Không thể kết nối Google: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _scanAfterConnection() async {
+    try {
+      await scanScheduleMails(ref);
+    } catch (error) {
+      if (mounted) _message('Chưa thể tự động quét email: $error');
     }
   }
 
