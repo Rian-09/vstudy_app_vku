@@ -7,9 +7,11 @@ import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/ai_planner/domain/entities/ocr_schedule_draft.dart';
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
 import 'package:flutter_application_1/features/schedule/data/models/schedule_event_mapper.dart';
+import 'package:flutter_application_1/features/schedule/presentation/providers/mail_sync_providers.dart';
 import 'package:flutter_application_1/features/schedule/presentation/providers/schedule_providers.dart';
-import 'package:flutter_application_1/features/schedule/presentation/screens/timetable_import_review_screen.dart';
 import 'package:flutter_application_1/features/schedule/presentation/screens/event_form_screen.dart';
+import 'package:flutter_application_1/features/schedule/presentation/screens/timetable_import_review_screen.dart';
+import 'package:flutter_application_1/features/schedule/presentation/screens/schedule_changes_screen.dart';
 import 'package:flutter_application_1/features/schedule/presentation/widgets/calendar_widgets.dart';
 import 'package:flutter_application_1/features/schedule/presentation/widgets/timetable_import_dialogs.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -100,6 +102,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
   Future<void> _openAddForm() async {
     await Navigator.of(context).pushNamed<void>('/calendar/event-form');
+  }
+
+  Future<void> _openScheduleChanges() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const ScheduleChangesScreen()),
+    );
+    if (mounted) {
+      ref.invalidate(scheduleOccurrenceOverridesProvider);
+      await ref.read(scheduleControllerProvider.notifier).load();
+    }
   }
 
   Future<void> _openVoiceEventForm() async {
@@ -235,6 +247,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             ),
           ),
           data: (events) {
+            final overrides =
+                ref.watch(scheduleOccurrenceOverridesProvider).valueOrNull ??
+                const [];
             final weekEnd = _weekStart.add(const Duration(days: 6));
             final monthStart = DateTime(
               _selectedDate.year,
@@ -256,6 +271,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               events,
               rangeStart,
               rangeEnd,
+              overrides: overrides,
             );
             final dayEvents =
                 visibleEvents
@@ -291,6 +307,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     onAdd: _openAddForm,
                     onScan: _scanTimetable,
                     onVoice: _openVoiceEventForm,
+                    onScheduleChanges: _openScheduleChanges,
+                    pendingChangesCount: pendingChangesCount,
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -586,12 +604,16 @@ class _CalendarTop extends StatelessWidget {
     required this.onAdd,
     required this.onScan,
     this.onVoice,
+    this.onScheduleChanges,
+    required this.pendingChangesCount,
   });
 
   final DateTime selectedDate;
   final VoidCallback onAdd;
   final VoidCallback onScan;
   final VoidCallback? onVoice;
+  final VoidCallback? onScheduleChanges;
+  final int pendingChangesCount;
 
   @override
   Widget build(BuildContext context) {
@@ -636,6 +658,25 @@ class _CalendarTop extends StatelessWidget {
                     ),
                     Row(
                       children: [
+                        if (onScheduleChanges != null) ...[
+                          IconButton(
+                            onPressed: onScheduleChanges,
+                            tooltip: 'Thay đổi lịch học từ email',
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: _calendarNavy,
+                            ),
+                            icon: Badge(
+                              isLabelVisible: pendingChangesCount > 0,
+                              label: Text('$pendingChangesCount'),
+                              child: const Icon(
+                                Icons.mark_email_unread_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
                         if (onVoice != null) ...[
                           IconButton(
                             onPressed: onVoice,

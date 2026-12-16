@@ -1,23 +1,82 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/datasources/google_gmail_data_source.dart';
+import '../../data/datasources/schedule_change_notification_service.dart';
 import '../../data/repositories/google_gmail_repository_impl.dart';
+import '../../data/repositories/shared_preferences_schedule_occurrence_override_repository.dart';
+import '../../data/repositories/supabase_schedule_change_repository.dart';
+import '../../domain/entities/schedule_change.dart';
 import '../../domain/repositories/gmail_repository.dart';
+import '../../domain/repositories/schedule_change_repository.dart';
+import '../../domain/usecases/apply_schedule_change.dart';
 import '../../domain/usecases/fetch_relevant_mails.dart';
+import 'schedule_providers.dart';
 
-final googleGmailDataSourceProvider = Provider((ref) => GoogleGmailDataSource());
+final googleGmailDataSourceProvider = Provider(
+  (ref) => GoogleGmailDataSource(),
+);
 final gmailRepositoryProvider = Provider<GmailRepository>(
   (ref) => GoogleGmailRepositoryImpl(ref.watch(googleGmailDataSourceProvider)),
 );
 final processedMailRepositoryProvider = Provider<ProcessedMailRepository>(
   (ref) => const SharedPreferencesProcessedMailRepository(),
 );
-final scheduleMailExtractionRepositoryProvider = Provider<ScheduleMailExtractionRepository>(
-  (ref) => SupabaseScheduleMailExtractionRepository(Supabase.instance.client),
+final scheduleMailExtractionRepositoryProvider =
+    Provider<ScheduleMailExtractionRepository>(
+      (ref) =>
+          SupabaseScheduleMailExtractionRepository(Supabase.instance.client),
+    );
+final scheduleChangeRepositoryProvider = Provider<ScheduleChangeRepository>(
+  (ref) => SupabaseScheduleChangeRepository(Supabase.instance.client),
 );
-final fetchRelevantMailsUseCaseProvider = Provider((ref) => FetchRelevantMails(
-  gmail: ref.watch(gmailRepositoryProvider),
-  processed: ref.watch(processedMailRepositoryProvider),
-  extractor: ref.watch(scheduleMailExtractionRepositoryProvider),
-));
+final scheduleOccurrenceOverrideRepositoryProvider =
+    Provider<ScheduleOccurrenceOverrideRepository>((ref) {
+      final userId = ref.watch(currentUserProvider)?.id ?? 'guest';
+      return SharedPreferencesScheduleOccurrenceOverrideRepository(userId);
+    });
+final scheduleOccurrenceOverridesProvider = FutureProvider(
+  (ref) => ref.watch(scheduleOccurrenceOverrideRepositoryProvider).getAll(),
+);
+final applyScheduleChangeUseCaseProvider = Provider(
+  (ref) => ApplyScheduleChange(
+    scheduleRepository: ref.watch(scheduleRepositoryProvider),
+    overrideRepository: ref.watch(scheduleOccurrenceOverrideRepositoryProvider),
+  ),
+);
+final pendingScheduleChangesProvider =
+    FutureProvider.family<List<ScheduleChange>, String>(
+      (ref, userId) =>
+          ref.watch(scheduleChangeRepositoryProvider).getPending(userId),
+    );
+final pendingScheduleChangesCountProvider = Provider<int>((ref) {
+  final userId = ref.watch(currentUserProvider)?.id;
+  if (userId == null) return 0;
+  return ref
+          .watch(pendingScheduleChangesProvider(userId))
+          .valueOrNull
+          ?.length ??
+      0;
+});
+final fetchRelevantMailsUseCaseProvider = Provider(
+  (ref) => FetchRelevantMails(
+    gmail: ref.watch(gmailRepositoryProvider),
+    processed: ref.watch(processedMailRepositoryProvider),
+    extractor: ref.watch(scheduleMailExtractionRepositoryProvider),
+    changes: ref.watch(scheduleChangeRepositoryProvider),
+  ),
+);
+
+Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
+  final user = ref.read(currentUserProvider);
+  if (user == null) throw StateError('Vui lòng đăng nhập để quét email.');
+  final result = await ref.read(fetchRelevantMailsUseCaseProvider)(
+    userId: user.id,
+    today: DateTime.now(),
+    subjects: user.subjects,
+  );
+  await ScheduleChangeNotificationService.instance.showDetected(result.length);
+  ref.invalidate(pendingScheduleChangesProvider(user.id));
+  return result;
+}
