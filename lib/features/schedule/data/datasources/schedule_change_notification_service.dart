@@ -36,13 +36,16 @@ class ScheduleChangeNotificationService {
       final extra = changes.length > 1
           ? ' và ${changes.length - 1} thay đổi khác'
           : '';
+      final applied = first['auto_applied'] == true;
       await _plugin.show(
         id: 913042,
         title: sender.$1.isEmpty
-            ? 'V-STUDY: ${_changeLabel(first['type'])}'
+            ? applied
+                  ? 'V-STUDY: Đã tự cập nhật lịch'
+                  : 'V-STUDY: ${_changeLabel(first['type'])}'
             : 'V-STUDY · ${sender.$1}',
         body:
-            '${_changeSummary(first)}${sender.$2.isEmpty ? '' : ' · ${sender.$2}'}$extra. Mở ứng dụng để xem.',
+            '${_changeSummary(first)}${sender.$2.isEmpty ? '' : ' · ${sender.$2}'}$extra. ${applied ? 'Lịch đã được tự động cập nhật.' : 'Chưa thể tự cập nhật; hãy mở ứng dụng để kiểm tra.'}',
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
             'vstudy_schedule_changes',

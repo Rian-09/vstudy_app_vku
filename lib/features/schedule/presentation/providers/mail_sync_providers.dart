@@ -86,7 +86,38 @@ Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
     today: DateTime.now(),
     subjects: user.subjects,
   );
-  await ScheduleChangeNotificationService.instance.showDetected(result);
+  final messageIds = result
+      .map((change) => change['gmail_message_id'])
+      .whereType<String>()
+      .toSet();
+  final pending = await ref
+      .read(scheduleChangeRepositoryProvider)
+      .getPending(user.id);
+  final notifications = <Map<String, Object?>>[];
+  for (final change in pending.where(
+    (item) => messageIds.contains(item.gmailMessageId),
+  )) {
+    final source = result.firstWhere(
+      (item) => item['gmail_message_id'] == change.gmailMessageId,
+    );
+    try {
+      if (change.confidence < 0.6 || change.type == ScheduleChangeType.other) {
+        throw StateError('Không đủ dữ liệu chắc chắn để tự cập nhật lịch.');
+      }
+      await ref.read(applyScheduleChangeUseCaseProvider)(change);
+      await ref
+          .read(scheduleChangeRepositoryProvider)
+          .setStatus(change.id, ScheduleChangeStatus.confirmed);
+      notifications.add({...source, 'auto_applied': true});
+    } catch (_) {
+      notifications.add({...source, 'auto_applied': false});
+    }
+  }
+  if (notifications.any((item) => item['auto_applied'] == true)) {
+    ref.invalidate(scheduleOccurrenceOverridesProvider);
+    ref.invalidate(scheduleControllerProvider);
+  }
+  await ScheduleChangeNotificationService.instance.showDetected(notifications);
   ref.invalidate(pendingScheduleChangesProvider(user.id));
   final preferences = await SharedPreferences.getInstance();
   await preferences.setInt(

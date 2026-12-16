@@ -28,6 +28,7 @@ class FetchRelevantMails {
     final seen = <String>{};
     for (final ScheduleMail mail in mails) {
       if (!seen.add(mail.messageId) ||
+          !_isTrustedVkuSender(mail.sender) ||
           await _processed.contains(userId, mail.messageId)) {
         continue;
       }
@@ -82,4 +83,13 @@ class FetchRelevantMails {
     confidence: (value['confidence'] as num?)?.toDouble() ?? 0,
     status: ScheduleChangeStatus.pending,
   );
+
+  bool _isTrustedVkuSender(String sender) {
+    final match = RegExp(
+      r'<([^<>\s]+@[^<>\s]+)>|([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})',
+      caseSensitive: false,
+    ).firstMatch(sender);
+    final email = (match?.group(1) ?? match?.group(2) ?? '').toLowerCase();
+    return email.endsWith('@vku.udn.vn');
+  }
 }

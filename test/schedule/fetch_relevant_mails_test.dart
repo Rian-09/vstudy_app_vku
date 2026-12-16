@@ -44,6 +44,34 @@ void main() {
     expect(second, isEmpty);
     expect(extractionCount, 1);
   });
+
+  test('ignores mail from outside the VKU sender domain', () async {
+    var extractionCount = 0;
+    final useCase = FetchRelevantMails(
+      gmail: _GmailRepository([
+        ScheduleMail(
+          messageId: 'external-1',
+          subject: 'Thông báo nghỉ học',
+          sender: 'Người lạ <someone@example.com>',
+          sentAt: DateTime(2026, 12, 15),
+          plainText: 'Môn học nghỉ.',
+        ),
+      ]),
+      processed: _ProcessedMailRepository(),
+      extractor: _ExtractionRepository(() async {
+        extractionCount++;
+        return [{'type': 'cancel'}];
+      }),
+    );
+    final result = await useCase(
+      userId: 'user-1',
+      today: DateTime(2026, 12, 16),
+      subjects: const ['Mạng máy tính'],
+    );
+
+    expect(result, isEmpty);
+    expect(extractionCount, 0);
+  });
 }
 
 class _GmailRepository implements GmailRepository {

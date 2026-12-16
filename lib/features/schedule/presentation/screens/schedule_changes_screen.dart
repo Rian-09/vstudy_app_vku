@@ -63,10 +63,16 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
     try {
       final changes = await scanScheduleMails(ref);
       if (!mounted) return;
+      final applied = changes
+          .where((change) => change['auto_applied'] == true)
+          .length;
+      final needsReview = changes.length - applied;
       _message(
         changes.isEmpty
             ? 'Không tìm thấy thông báo lịch học mới.'
-            : 'Đã lưu ${changes.length} thay đổi để bạn xem và xác nhận.',
+            : needsReview == 0
+            ? 'Đã tự động cập nhật $applied thay đổi lịch.'
+            : 'Đã tự cập nhật $applied thay đổi; còn $needsReview thay đổi cần kiểm tra.',
       );
     } catch (error) {
       if (mounted) _message('Không thể quét email: $error');
