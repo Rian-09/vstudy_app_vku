@@ -4,10 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../auth/presentation/providers/auth_providers.dart';
+
 import '../../../ai_planner/data/datasources/mlkit_ocr_datasource.dart';
 import '../../../ai_planner/domain/entities/ocr_schedule_draft.dart';
 import '../../../ai_planner/domain/services/ocr_schedule_parser.dart';
 import '../../data/datasources/calendar_service.dart';
+import '../../data/datasources/ai_timetable_scanner.dart';
 import '../../data/datasources/schedule_datasource.dart';
 import '../../data/datasources/reminder_service.dart';
 import '../../data/models/calendar_event.dart';
@@ -32,8 +35,14 @@ final scheduleRepositoryProvider = Provider<ScheduleRepository>((ref) {
       SupabaseScheduleDataSource(Supabase.instance.client),
     );
   }
+  final userId = ref.watch(currentUserProvider)?.id;
+  if (userId == null) {
+    return ScheduleRepositoryImpl(
+      LocalScheduleDataSource(CalendarService.instance),
+    );
+  }
   final dataSource = OfflineScheduleDataSource(
-    database: ScheduleDatabase.instance,
+    database: ScheduleDatabase.forUser(userId),
     client: Supabase.instance.client,
   )..startAutoSync();
   ref.onDispose(dataSource.dispose);
@@ -45,7 +54,12 @@ final timetableImportControllerProvider =
       TimetableImportController,
       AsyncValue<ImportSession?>
     >((ref) {
-      final controller = TimetableImportController();
+      const url = String.fromEnvironment('SUPABASE_URL');
+      const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+      final scanner = url.isNotEmpty && anonKey.isNotEmpty
+          ? AiGatewayTimetableScanner(Supabase.instance.client)
+          : null;
+      final controller = TimetableImportController(aiScanner: scanner);
       ref.onDispose(controller.dispose);
       return controller;
     });
@@ -57,6 +71,7 @@ class TimetableImportController
   TimetableImportController({
     TimetableImagePicker? pickImage,
     MlKitOcrDataSource? ocr,
+    this._aiScanner,
     this.parser = const OcrScheduleParser(),
   }) : _pickImage = pickImage ?? _defaultPick,
        _ocr = ocr ?? MlKitOcrDataSource(),
@@ -64,6 +79,7 @@ class TimetableImportController
 
   final TimetableImagePicker _pickImage;
   final MlKitOcrDataSource _ocr;
+  final TimetableAiScanner? _aiScanner;
   final OcrScheduleParser parser;
 
   static Future<XFile?> _defaultPick(ImageSource source) =>
@@ -97,8 +113,16 @@ class TimetableImportController
         status: TimetableImportStatus.recognizing,
       );
       state = AsyncData(session);
-      final blocks = await _ocr.recognizeBlocks(image.path);
-      final result = parser.parseWeekly(blocks);
+      final aiScanner = _aiScanner;
+      final blocks = aiScanner == null
+          ? await _ocr.recognizeBlocks(image.path)
+          : const <RecognizedTimetableBlock>[];
+      final result = aiScanner == null
+          ? parser.parseWeekly(blocks)
+          : WeeklyOcrParseResult(
+              draft: await aiScanner.scan(image.path),
+              diagnostics: const [],
+            );
       final status = result.draft.entries.isEmpty
           ? TimetableImportStatus.failed
           : TimetableImportStatus.reviewing;
@@ -202,6 +226,17 @@ class ScheduleController
     try {
       final events = await _getEvents();
       state = AsyncData(_sortedModels(events));
+      // Restore pending reminders for existing calendar items after app start.
+      // The Android boot receiver also restores alarms after a device reboot.
+      if (await _reminderService.notificationConsent == true) {
+        for (final event in events) {
+          if (event.status == ScheduleEventStatus.done ||
+              event.status == ScheduleEventStatus.cancelled) {
+            continue;
+          }
+          await _reminderService.scheduleFor(event);
+        }
+      }
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
     }

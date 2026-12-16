@@ -1,59 +1,74 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_application_1/features/schedule/data/datasources/deadline_speech_service.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/features/ai_planner/domain/entities/ocr_schedule_draft.dart';
+import 'package:flutter_application_1/features/schedule/data/datasources/deadline_speech_service.dart';
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
 import 'package:flutter_application_1/features/schedule/data/models/schedule_event_mapper.dart';
+import 'package:flutter_application_1/features/schedule/domain/services/deadline_voice_parser.dart';
 import 'package:flutter_application_1/features/schedule/presentation/providers/mail_sync_providers.dart';
 import 'package:flutter_application_1/features/schedule/presentation/providers/schedule_providers.dart';
 import 'package:flutter_application_1/features/schedule/presentation/screens/event_form_screen.dart';
-import 'package:flutter_application_1/features/schedule/presentation/screens/timetable_import_review_screen.dart';
 import 'package:flutter_application_1/features/schedule/presentation/screens/schedule_changes_screen.dart';
+import 'package:flutter_application_1/features/schedule/presentation/screens/timetable_import_review_screen.dart';
 import 'package:flutter_application_1/features/schedule/presentation/widgets/calendar_widgets.dart';
 import 'package:flutter_application_1/features/schedule/presentation/widgets/timetable_import_dialogs.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _calendarNavy = Color(0xFF1F2A44);
 
 CalendarEvent _voiceEventDraft(String text) {
   final now = DateTime.now();
-  final dateMatch = RegExp(r'(?:ngày\s*)?(\d{1,2})[/-](\d{1,2})|ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})', caseSensitive: false).firstMatch(text);
-  var date = DateTime(now.year, now.month, now.day);
-  if (dateMatch != null) {
-    final day = int.parse(dateMatch.group(1) ?? dateMatch.group(3)!);
-    final month = int.parse(dateMatch.group(2) ?? dateMatch.group(4)!);
-    final candidate = DateTime(now.year, month, day);
-    if (candidate.month == month && candidate.day == day) date = candidate;
-  } else if (RegExp(r'ngày\s+mai|\bmai\b', caseSensitive: false).hasMatch(text)) {
-    date = date.add(const Duration(days: 1));
-  } else if (RegExp(r'ngày\s kia|ngày mốt', caseSensitive: false).hasMatch(text)) {
-    date = date.add(const Duration(days: 2));
-  }
-  final timeMatch = RegExp(r'(?:lúc\s*)?(\d{1,2})(?:\s*giờ|\s*h)(?:\s*(\d{1,2})\s*(?:phút)?)?', caseSensitive: false).firstMatch(text);
-  var hour = timeMatch == null ? 13 : int.parse(timeMatch.group(1)!);
-  final minute = timeMatch?.group(2) == null ? 0 : int.parse(timeMatch!.group(2)!);
-  if (hour <= 12 && RegExp(r'chiều|tối', caseSensitive: false).hasMatch(text)) hour = hour == 12 ? 12 : hour + 12;
+  final command = const DeadlineVoiceParser().parse(text, now: now);
+  final date = command.dueDate ?? DateTime(now.year, now.month, now.day);
+  final start = command.startTime ?? const TimeOfDay(hour: 13, minute: 0);
+  final endMinute = (start.hour * 60 + start.minute + 60).clamp(
+    0,
+    23 * 60 + 59,
+  );
+  final end = TimeOfDay(hour: endMinute ~/ 60, minute: endMinute % 60);
   final lower = text.toLowerCase();
-  final type = lower.contains('deadline') || lower.contains('hạn nộp') || lower.contains('nộp bài') ? CalendarEventType.deadline : lower.contains('tự học') || lower.contains('ôn tập') ? CalendarEventType.selfStudy : lower.contains('sự kiện') || lower.contains('cuộc hẹn') ? CalendarEventType.free : CalendarEventType.classSession;
-  final subjectMatch = RegExp(r'môn\s+(.+?)(?=\s+(?:vào|ngày|lúc|nhắc|thông báo)|$)', caseSensitive: false).firstMatch(text);
-  var title = subjectMatch?.group(1)?.trim() ?? text
-      .replaceAll(RegExp(r'^(?:thêm|tạo|đặt)\s+(?:vào\s+)?lịch\s*', caseSensitive: false), '')
-      .replaceAll(RegExp(r'\b(?:thêm|tạo|đặt|lên)\b', caseSensitive: false), '')
-      .replaceAll(RegExp(r'(?:ngày\s*)?\d{1,2}[/-]\d{1,2}|ngày\s+\d{1,2}\s+tháng\s+\d{1,2}', caseSensitive: false), '')
-      .replaceAll(RegExp(r'(?:lúc\s*)?\d{1,2}\s*(?:giờ|h)(?:\s*\d{1,2}\s*phút)?\s*(?:sáng|chiều|tối)?', caseSensitive: false), '')
-      .replaceAll(RegExp(r'(?:nhắc|thông báo).*$|\b(?:ngày mai|mai|ngày mốt|ngày kia)\b', caseSensitive: false), '')
-      .trim();
-  if (title.isEmpty) title = 'Lịch mới';
-  final reminder = lower.contains('10 phút') ? 'Trước 10 phút' : lower.contains('30 phút') ? 'Trước 30 phút' : lower.contains('1 ngày') ? 'Trước 1 ngày' : 'Trước 1 tiếng';
-  final normalizedHour = hour.clamp(0, 23);
-  final endHour = (normalizedHour + 1) % 24;
-  return CalendarEvent(id: '', title: title, subject: type == CalendarEventType.classSession ? title : '', type: type,
-    format: type == CalendarEventType.selfStudy ? CalendarEventFormat.selfStudy : type == CalendarEventType.free ? CalendarEventFormat.free : CalendarEventFormat.inClass,
-    date: date, startTime: TimeOfDay(hour: normalizedHour, minute: minute.clamp(0, 59)), endTime: TimeOfDay(hour: endHour, minute: minute.clamp(0, 59)),
-    location: '', note: text, repeat: 'Không lặp lại', reminder: reminder, checklist: const []);
+  final type =
+      lower.contains('deadline') ||
+          lower.contains('hạn nộp') ||
+          lower.contains('nộp bài')
+      ? CalendarEventType.deadline
+      : lower.contains('tự học') || lower.contains('ôn tập')
+      ? CalendarEventType.selfStudy
+      : lower.contains('sự kiện') || lower.contains('cuộc hẹn')
+      ? CalendarEventType.free
+      : CalendarEventType.classSession;
+  final title = command.title;
+  final reminder = command.reminder ?? 'Không nhắc trước';
+  return CalendarEvent(
+    id: '',
+    title: title,
+    subject: type == CalendarEventType.classSession ? title : '',
+    type: type,
+    format: type == CalendarEventType.selfStudy
+        ? CalendarEventFormat.selfStudy
+        : type == CalendarEventType.free
+        ? CalendarEventFormat.free
+        : CalendarEventFormat.inClass,
+    date: date,
+    startTime: start,
+    endTime: end,
+    location: '',
+    note: text,
+    repeat: 'Không lặp lại',
+    reminder: reminder,
+    checklist: const [],
+  );
+}
+
+CalendarEvent? _tryVoiceEventDraft(String text) {
+  try {
+    return _voiceEventDraft(text);
+  } on FormatException {
+    return null;
+  }
 }
 
 class CalendarScreen extends ConsumerStatefulWidget {
@@ -118,44 +133,201 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final speech = DeadlineSpeechService.instance;
     String? transcript;
     String? speechError;
-    final completer = Completer<void>();
-    final available = await speech.initialize(
-      onStatus: (_) {},
-      onError: (error) {
-        speechError = error;
-        if (!completer.isCompleted) completer.complete();
-      },
-    );
-    if (!available) {
-      _showMessage('Thiết bị chưa hỗ trợ nhận dạng giọng nói.');
-      return;
-    }
-    final locales = await speech.locales();
-    final locale = locales.where((item) => item.localeId.toLowerCase().startsWith('vi')).firstOrNull;
-    if (locale == null) {
-      _showMessage('Thiết bị chưa cài nhận dạng tiếng Việt.');
-      return;
-    }
-    await speech.listen(localeId: locale.localeId, onResult: (result) {
-      if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
-        transcript = result.recognizedWords;
-        if (!completer.isCompleted) completer.complete();
+    var listening = false;
+    var dialogOpen = true;
+    var message = 'Nhấn nút mic để bắt đầu nói.';
+    Future<void> startListening(StateSetter update) async {
+      transcript = null;
+      speechError = null;
+      update(() {
+        listening = true;
+        message = 'Đang thu âm… hãy nói yêu cầu của bạn.';
+      });
+      final available = await speech.initialize(
+        onStatus: (status) {
+          if (!mounted || !dialogOpen) return;
+          if (status == 'done' || status == 'notListening') {
+            update(() {
+              listening = false;
+              message = transcript == null
+                  ? 'Đã dừng nghe. Chưa nhận được nội dung; bạn có thể thử lại.'
+                  : 'Đã nhận giọng nói. Kiểm tra nội dung bên dưới.';
+            });
+          }
+        },
+        onError: (error) {
+          if (!dialogOpen) return;
+          speechError = error;
+          update(() {
+            listening = false;
+            message = 'Không nghe rõ. Nhấn mic để thử lại.';
+          });
+        },
+      );
+      if (!available) {
+        update(() {
+          listening = false;
+          message = 'Không mở được nhận dạng giọng nói. Kiểm tra quyền microphone/dịch vụ giọng nói.';
+        });
+        return;
       }
-    });
-    _showMessage('Đang nghe yêu cầu lên lịch...');
-    await completer.future.timeout(const Duration(seconds: 12), onTimeout: () {});
-    await speech.stop();
-    if (!mounted) return;
-    if (transcript == null) {
-      _showMessage(speechError?.contains('timeout') == true || speechError?.contains('no_match') == true
-          ? 'Chưa nghe thấy giọng nói. Nhấn mic rồi nói ngay; nếu dùng emulator, bật Microphone input trong Extended controls > Microphone.'
-          : 'Không nhận được giọng nói${speechError == null ? '' : ': $speechError'}. Kiểm tra quyền microphone và thử lại.');
+      final locales = await speech.locales();
+      final locale = locales
+          .where(
+            (item) => item.localeId
+                .toLowerCase()
+                .replaceAll('-', '_')
+                .startsWith('vi'),
+          )
+          .firstOrNull;
+      if (locale == null) {
+        update(() {
+          listening = false;
+          message = 'Thiết bị chưa cài nhận dạng tiếng Việt.';
+        });
+        return;
+      }
+      await speech.listen(
+        localeId: locale.localeId,
+        onResult: (result) {
+          if (!mounted) return;
+          final words = result.recognizedWords.trim();
+          if (words.isEmpty) return;
+          transcript = words;
+          update(() {
+            if (result.finalResult) {
+              listening = false;
+              message = 'Đã dừng nghe. Xem lại nội dung và thông tin lịch trước khi tiếp tục.';
+            }
+          });
+        },
+      );
+    }
+
+    final confirmedTranscript = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final preview = transcript == null
+              ? null
+              : _tryVoiceEventDraft(transcript!);
+          return AlertDialog(
+            title: const Text('Tạo lịch bằng giọng nói'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    listening ? Icons.mic : Icons.mic_none,
+                    size: 42,
+                    color: listening ? Colors.red : _calendarNavy,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(message, textAlign: TextAlign.center),
+                  if (transcript != null) ...[
+                    const SizedBox(height: 14),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Bạn đã nói:',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('“$transcript”'),
+                    ),
+                    const Divider(height: 22),
+                    if (preview != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Ứng dụng hiểu là:\n• ${preview.title}\n• ${preview.date.day.toString().padLeft(2, '0')}/${preview.date.month.toString().padLeft(2, '0')}/${preview.date.year}\n• ${preview.startTime.format(context)} – ${preview.endTime.format(context)}\n• Nhắc: ${preview.reminder}',
+                        ),
+                      ),
+                    if (preview == null)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Chưa nhận diện được nội dung lịch. Hãy nói tên môn/sự kiện cùng ngày hoặc giờ, hoặc thử nói lại.',
+                        ),
+                      ),
+                  ],
+                  if (speechError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Chi tiết: $speechError',
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  if (listening) await speech.stop();
+                  dialogOpen = false;
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                child: const Text('Hủy'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  if (listening) {
+                    await speech.stop();
+                    update(() {
+                      listening = false;
+                      message = transcript == null
+                          ? 'Đã dừng nghe. Chưa nhận được nội dung.'
+                          : 'Đã dừng nghe. Hãy kiểm tra nội dung.';
+                    });
+                  } else {
+                    await startListening(update);
+                  }
+                },
+                icon: Icon(listening ? Icons.stop : Icons.mic),
+                label: Text(
+                  listening
+                      ? 'Dừng nghe'
+                      : transcript == null
+                      ? 'Bắt đầu nói'
+                      : 'Nói lại',
+                ),
+              ),
+              if (transcript != null)
+                FilledButton(
+                  onPressed: preview == null || listening
+                      ? null
+                      : () async {
+                          if (speech.isListening) await speech.stop();
+                          dialogOpen = false;
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext, transcript);
+                          }
+                        },
+                  child: const Text('Xác nhận & tiếp tục'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    if (speech.isListening) await speech.stop();
+    if (!mounted || confirmedTranscript == null) return;
+    final draft = _tryVoiceEventDraft(confirmedTranscript);
+    if (draft == null) {
+      _showMessage(
+        'Chưa hiểu nội dung lịch. Vui lòng nói lại hoặc thêm thủ công.',
+      );
       return;
     }
-    final draft = _voiceEventDraft(transcript!);
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => EventFormScreen(event: draft, createFromDraft: true),
-    ));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EventFormScreen(event: draft, createFromDraft: true),
+      ),
+    );
   }
 
   Future<void> _openEvent(CalendarEvent event) async {
@@ -235,6 +407,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pendingChangesCount = ref.watch(pendingScheduleChangesCountProvider);
     final scheduleState = ref.watch(scheduleControllerProvider);
     return AuthBackground(
       child: SafeArea(

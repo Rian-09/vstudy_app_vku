@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -22,6 +23,18 @@ class ReminderService {
   bool _initialized = false;
   bool _disabled = false;
 
+  static const _notificationConsentKey = 'schedule_notification_consent';
+
+  Future<bool?> get notificationConsent async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getBool(_notificationConsentKey);
+  }
+
+  Future<void> setNotificationConsent(bool allowed) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_notificationConsentKey, allowed);
+  }
+
   Future<bool> requestPermissions() async {
     if (kIsWeb) return false;
     await initialize();
@@ -31,21 +44,35 @@ class ReminderService {
           AndroidFlutterLocalNotificationsPlugin
         >();
     if (android != null) {
-      return await android.requestNotificationsPermission() ?? false;
+      final allowed = await android.requestNotificationsPermission() ?? false;
+      await setNotificationConsent(allowed);
+      if (allowed) await ensureExactAlarmPermission();
+      return allowed;
     }
     final ios = _plugin
         .resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin
         >();
     if (ios != null) {
-      return await ios.requestPermissions(
-            alert: true,
-            badge: true,
-            sound: true,
-          ) ??
+      final allowed =
+          await ios.requestPermissions(alert: true, badge: true, sound: true) ??
           false;
+      await setNotificationConsent(allowed);
+      return allowed;
     }
     return true;
+  }
+
+  Future<bool> ensureExactAlarmPermission() async {
+    if (kIsWeb) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) return true;
+    final alreadyAllowed = await android.canScheduleExactNotifications();
+    if (alreadyAllowed == true) return true;
+    return await android.requestExactAlarmsPermission() ?? false;
   }
 
   Future<void> initialize() async {
@@ -58,9 +85,11 @@ class ReminderService {
     try {
       await _plugin.initialize(settings: settings);
       _initialized = true;
-    } catch (_) {
+    } catch (error, stackTrace) {
       // Test runners and unsupported platforms may not register a plugin
       // implementation. Scheduling remains optional and must not block CRUD.
+      debugPrint('Reminder notification initialization failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
       _disabled = true;
     }
   }
@@ -70,32 +99,47 @@ class ReminderService {
     await initialize();
     if (_disabled) return;
     await cancelFor(event.id);
+    if (await notificationConsent == false) return;
     final reminderOffsets = _offsetsFor(event.reminder);
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    final exactAllowed = android == null
+        ? false
+        : await android.canScheduleExactNotifications() ?? false;
     final reminderAnchor = event.type == ScheduleEventType.deadline
         ? event.endsAt
         : event.startsAt;
     for (final offset in reminderOffsets) {
       final scheduledAt = reminderTimeForEvent(event, offset);
       if (!scheduledAt.isAfter(DateTime.now())) continue;
-      await _plugin.zonedSchedule(
-        id: _notificationId(event.id, offset),
-        title: 'V-STUDY: ${event.title}',
-        body: event.type == ScheduleEventType.deadline
-            ? 'Sắp đến hạn lúc ${_timeLabel(reminderAnchor)}.'
-            : 'Sắp đến giờ học lúc ${_timeLabel(reminderAnchor)}.',
-        scheduledDate: tz.TZDateTime.from(scheduledAt, tz.local),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'vstudy_deadlines',
-            'Deadline và lịch học',
-            channelDescription: 'Nhắc deadline và lịch học V-STUDY',
-            importance: Importance.high,
-            priority: Priority.high,
+      try {
+        await _plugin.zonedSchedule(
+          id: _notificationId(event.id, offset),
+          title: 'V-STUDY: ${event.title}',
+          body: event.type == ScheduleEventType.deadline
+              ? 'Sắp đến hạn lúc ${_timeLabel(reminderAnchor)}.'
+              : 'Sắp đến giờ học lúc ${_timeLabel(reminderAnchor)}.',
+          scheduledDate: tz.TZDateTime.from(scheduledAt, tz.local),
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'vstudy_deadlines',
+              'Deadline và lịch học',
+              channelDescription: 'Nhắc deadline và lịch học V-STUDY',
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
+            iOS: DarwinNotificationDetails(),
           ),
-          iOS: DarwinNotificationDetails(),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      );
+          androidScheduleMode: exactAllowed
+              ? AndroidScheduleMode.exactAllowWhileIdle
+              : AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+      } catch (error, stackTrace) {
+        debugPrint('Could not schedule reminder for ${event.id}: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
     }
   }
 
@@ -105,17 +149,33 @@ class ReminderService {
     if (_disabled) return;
     await _plugin.cancel(id: _notificationId(eventId, const Duration(days: 1)));
     await _plugin.cancel(
+      id: _notificationId(eventId, const Duration(minutes: 10)),
+    );
+    await _plugin.cancel(
+      id: _notificationId(eventId, const Duration(minutes: 30)),
+    );
+    await _plugin.cancel(
       id: _notificationId(eventId, const Duration(hours: 1)),
     );
   }
 
   List<Duration> _offsetsFor(String reminder) {
-    if (reminder.contains('30 phút')) return const [Duration(minutes: 30)];
     if (reminder.contains('1 ngày') && reminder.contains('1 tiếng')) {
       return const [Duration(days: 1), Duration(hours: 1)];
     }
-    if (reminder.contains('1 ngày')) return const [Duration(days: 1)];
-    if (reminder.contains('1 tiếng')) return const [Duration(hours: 1)];
+    final match = RegExp(r'(\d+)\s*(phút|tiếng|giờ|ngày)').firstMatch(reminder);
+    if (match != null) {
+      final amount = int.tryParse(match.group(1)!);
+      if (amount == null || amount <= 0) return const [];
+      final unit = match.group(2);
+      final offset = switch (unit) {
+        'phút' => Duration(minutes: amount),
+        'tiếng' || 'giờ' => Duration(hours: amount),
+        'ngày' => Duration(days: amount),
+        _ => Duration.zero,
+      };
+      return offset == Duration.zero ? const [] : [offset];
+    }
     return const [];
   }
 

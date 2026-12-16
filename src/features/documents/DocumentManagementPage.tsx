@@ -423,7 +423,9 @@ export function DocumentManagementPage() {
               >
                 <option value="all">Mọi loại file</option>
                 <option value="pdf">PDF</option>
+                <option value="doc">DOC</option>
                 <option value="docx">DOCX</option>
+                <option value="ppt">PPT</option>
                 <option value="pptx">PPTX</option>
                 <option value="txt">TXT</option>
               </select>
@@ -524,7 +526,7 @@ export function DocumentManagementPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-start gap-0.5 lg:justify-end">
-                    {['pdf', 'docx', 'pptx', 'txt'].includes(
+                    {['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt'].includes(
                       getDocumentExtension(document),
                     ) && (
                       <Button

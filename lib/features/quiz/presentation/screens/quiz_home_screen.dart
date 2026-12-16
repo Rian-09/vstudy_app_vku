@@ -16,6 +16,7 @@ import 'quiz_review_screen.dart';
 import 'user_quiz_library_screen.dart';
 import 'user_quiz_history_screen.dart';
 import 'package:flutter_application_1/features/quiz/presentation/widgets/quiz_widgets.dart';
+import 'package:flutter_application_1/features/progress/data/datasources/stats_service.dart';
 
 class QuizNavigationHost extends StatelessWidget {
   const QuizNavigationHost({super.key});
@@ -156,10 +157,23 @@ class _QuizHomeScreenState extends ConsumerState<QuizHomeScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const QuizProgressCard(
-                percent: 60,
-                completedLessons: 3,
-                totalLessons: 5,
+              AnimatedBuilder(
+                animation: StatsService.instance,
+                builder: (context, _) {
+                  final stats = StatsService.instance;
+                  final targetMinutes = stats.goalMinutesForDate(DateTime.now());
+                  final studiedMinutes = stats.todayMinutes;
+                  final percent = targetMinutes <= 0
+                      ? 0
+                      : (studiedMinutes * 100 / targetMinutes)
+                            .round()
+                            .clamp(0, 100);
+                  return QuizProgressCard(
+                    percent: percent,
+                    completedMinutes: studiedMinutes,
+                    targetMinutes: targetMinutes,
+                  );
+                },
               ),
               const SizedBox(height: 26),
               SizedBox(

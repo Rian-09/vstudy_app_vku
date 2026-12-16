@@ -173,6 +173,8 @@ function getContentType(file: File) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     case 'pptx':
       return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    case 'ppt':
+      return 'application/vnd.ms-powerpoint';
     case 'txt':
       return 'text/plain';
     default:
@@ -409,12 +411,13 @@ export function getDocumentExtension(document: StudyDocument) {
   if (fileType.includes('pdf')) return 'pdf';
   if (fileType.includes('wordprocessingml')) return 'docx';
   if (fileType.includes('presentationml')) return 'pptx';
+  if (fileType.includes('vnd.ms-powerpoint')) return 'ppt';
   if (fileType.includes('text/plain')) return 'txt';
-  if (['pdf', 'docx', 'pptx', 'txt'].includes(fileType)) return fileType;
+  if (['pdf', 'docx', 'ppt', 'pptx', 'txt'].includes(fileType)) return fileType;
   return getDocumentFileName(document).split('.').pop()?.toLowerCase() ?? '';
 }
 
 export function isSupportedDocument(file: File) {
-  return ['pdf', 'docx', 'pptx', 'txt'].includes(getFileExtension(file.name));
+  return ['pdf', 'docx', 'ppt', 'pptx', 'txt'].includes(getFileExtension(file.name));
 }
 

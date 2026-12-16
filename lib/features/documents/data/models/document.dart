@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../datasources/document_remote_datasource.dart';
@@ -106,7 +107,7 @@ class StudyDocument {
       size: row.size ?? '—',
       pages: row.pages ?? 0,
       thumbnail: row.thumbnail ?? 'assets/images/documents/exam_history.png',
-      isDownloaded: false,
+      isDownloaded: row.bytes.isNotEmpty,
       isSaved: row.isSaved,
       progress: row.progress,
       category: category,
@@ -116,6 +117,56 @@ class StudyDocument {
       filePath: row.filePath,
     );
   }
+
+  factory StudyDocument.fromLocalJson(Map<String, dynamic> json) {
+    final category = json['category'] == 'course'
+        ? DocumentCategory.course
+        : DocumentCategory.exam;
+    return StudyDocument(
+      id: json['id'] as String,
+      title: json['title'] as String? ?? 'Tài liệu đã lưu',
+      subject: json['subject'] as String? ?? 'Chưa phân loại',
+      author: json['author'] as String? ?? 'V-Study',
+      type: json['type'] as String? ?? 'PDF',
+      size: json['size'] as String? ?? '—',
+      pages: (json['pages'] as num?)?.toInt() ?? 0,
+      thumbnail:
+          json['thumbnail'] as String? ??
+          (category == DocumentCategory.course
+              ? 'assets/images/documents/slide_history.png'
+              : 'assets/images/documents/exam_history.png'),
+      isDownloaded: false,
+      isSaved: json['isSaved'] as bool? ?? false,
+      progress: (json['progress'] as num?)?.toDouble() ?? 0,
+      category: category,
+      downloads: (json['downloads'] as num?)?.toInt() ?? 0,
+      updatedAt: json['updatedAt'] as String? ?? '',
+      isAvailable: json['isAvailable'] as bool? ?? true,
+      filePath: json['filePath'] as String?,
+      userId: json['userId'] as String?,
+      lastReadAt: DateTime.tryParse(json['lastReadAt'] as String? ?? ''),
+    );
+  }
+
+  Map<String, dynamic> toLocalJson() => {
+    'id': id,
+    'title': title,
+    'subject': subject,
+    'author': author,
+    'type': type,
+    'size': size,
+    'pages': pages,
+    'thumbnail': thumbnail,
+    'isSaved': isSaved,
+    'progress': progress,
+    'category': category.name,
+    'downloads': downloads,
+    'updatedAt': updatedAt,
+    'isAvailable': isAvailable,
+    'filePath': filePath,
+    'userId': userId,
+    'lastReadAt': lastReadAt?.toIso8601String(),
+  };
 
   StudyDocument copyWith({
     bool? isDownloaded,
@@ -286,12 +337,13 @@ class DocumentRepository extends ChangeNotifier {
         for (final row in progressRows) row['document_id'] as String: row,
       };
       final pendingDocumentIds = <String>{};
-      final pendingDownloadedIds = <String>{};
+      var cachedFileIds = <String>{};
       try {
         final cacheIdsLoader = _cachedDocumentIdsLoader;
         final cachedIds = cacheIdsLoader == null
             ? await DocumentsDatabase.instance.cachedDocumentIds(userId)
             : await cacheIdsLoader(userId);
+        cachedFileIds = cachedIds;
         final operations = await DocumentsDatabase.instance
             .getPendingSyncOperations(userId);
         for (final operation in operations) {
@@ -300,16 +352,7 @@ class DocumentRepository extends ChangeNotifier {
             continue;
           }
           pendingDocumentIds.add(operation.entityId);
-          if (operation.entityType == 'document_progress') {
-            final payload = Map<String, dynamic>.from(
-              jsonDecode(operation.payload) as Map,
-            );
-            if (payload['is_downloaded'] == true) {
-              pendingDownloadedIds.add(operation.entityId);
-            }
-          }
         }
-        pendingDownloadedIds.retainAll(cachedIds);
       } catch (_) {
         // Remote state still works if the local outbox is unavailable.
       }
@@ -330,9 +373,9 @@ class DocumentRepository extends ChangeNotifier {
             final library = libraryByDocument[document.id];
             final percent = (progress?['percent'] as num?)?.toDouble();
             return document.copyWith(
-              isDownloaded:
-                  library?['is_downloaded'] == true ||
-                  pendingDownloadedIds.contains(document.id),
+              // The server flag means this account previously requested a
+              // download; only local bytes make the file available offline.
+              isDownloaded: cachedFileIds.contains(document.id),
               progress: percent == null ? 0 : (percent / 100).clamp(0, 1),
               pages:
                   (progress?['total_pages'] as num?)?.toInt() ?? document.pages,
@@ -343,6 +386,11 @@ class DocumentRepository extends ChangeNotifier {
             );
           }),
         );
+      try {
+        await _persistLocalDocumentMetadata(userId, _documents);
+      } catch (_) {
+        // Online documents remain usable if local metadata storage is full.
+      }
       final availableIds = uniqueDocuments.keys.toSet();
       for (final library in libraryRows) {
         final documentId = library['document_id'] as String;
@@ -369,9 +417,7 @@ class DocumentRepository extends ChangeNotifier {
             thumbnail: category == DocumentCategory.course
                 ? 'assets/images/documents/slide_history.png'
                 : 'assets/images/documents/exam_history.png',
-            isDownloaded:
-                library['is_downloaded'] == true ||
-                pendingDownloadedIds.contains(documentId),
+            isDownloaded: cachedFileIds.contains(documentId),
             isSaved: library['is_saved'] == true,
             syncStatus: pendingDocumentIds.contains(documentId)
                 ? DocumentSyncStatus.pending
@@ -457,16 +503,52 @@ class DocumentRepository extends ChangeNotifier {
       return;
     }
     final cached = await DocumentsDatabase.instance.getCachedDocuments(userId);
-    final documents = cached
-        .where((row) => row.title != null)
-        .map(StudyDocument.fromCache)
-        .toList(growable: false);
+    final documentsById = <String, StudyDocument>{
+      for (final row in cached)
+        if (row.title != null) row.id: StudyDocument.fromCache(row),
+    };
+    final preferences = await SharedPreferences.getInstance();
+    final metadata = preferences.getString(_localMetadataKey(userId));
+    if (metadata != null) {
+      try {
+        final decoded = jsonDecode(metadata) as List;
+        for (final raw in decoded) {
+          final document = StudyDocument.fromLocalJson(
+            Map<String, dynamic>.from(raw as Map),
+          );
+          final downloaded = documentsById[document.id];
+          documentsById[document.id] = document.copyWith(
+            isDownloaded: downloaded?.isDownloaded ?? false,
+          );
+        }
+      } catch (_) {
+        // Ignore corrupt metadata and keep valid downloaded files visible.
+      }
+    }
+    final documents = documentsById.values.toList(growable: false);
     _documents
       ..clear()
       ..addAll(documents);
     _continueReadingDocuments.clear();
     _recentlyReadDocuments.clear();
     notifyListeners();
+  }
+
+  static String _localMetadataKey(String userId) =>
+      'vstudy.documents.metadata.$userId';
+
+  Future<void> _persistLocalDocumentMetadata(
+    String userId,
+    Iterable<StudyDocument> documents,
+  ) async {
+    final preferences = await SharedPreferences.getInstance();
+    final serialized = documents
+        .map((document) => document.toLocalJson())
+        .toList();
+    await preferences.setString(
+      _localMetadataKey(userId),
+      jsonEncode(serialized),
+    );
   }
 
   Future<StudyDocument> uploadDocument({
@@ -683,6 +765,12 @@ class DocumentRepository extends ChangeNotifier {
     _documents[index] = update(_documents[index])
         .copyWith(syncStatus: DocumentSyncStatus.pending, clearSyncError: true);
     notifyListeners();
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId != null) {
+      unawaited(
+        _persistLocalDocumentMetadata(userId, _documents).catchError((_) {}),
+      );
+    }
     unawaited(_enqueueSync(_documents[index]));
   }
 

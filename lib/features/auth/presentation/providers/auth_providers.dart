@@ -75,6 +75,9 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
   }
 
   Future<bool> login({required String email, required String password}) async {
+    // Never carry the previous account's in-memory quiz history into a new
+    // authentication attempt (including direct account switching).
+    await QuizService.instance.clearInMemorySession();
     state = const AsyncLoading();
     final result = await _ref.read(loginUseCaseProvider)(
       LoginParams(email: email, password: password),
@@ -148,7 +151,9 @@ class AuthController extends StateNotifier<AsyncValue<UserProfile?>> {
         await QuizService.instance.restoreSessionForCurrentUser();
       }
     } catch (_) {
-      // Keep the bundled question bank when remote content is unavailable.
+      // Restore the last remotely hydrated question bank when offline; the
+      // bundled bank remains in place if no local snapshot exists yet.
+      await QuizService.instance.hydrateFromCache();
     }
   }
 

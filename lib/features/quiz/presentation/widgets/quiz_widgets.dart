@@ -12,13 +12,13 @@ class QuizProgressCard extends StatelessWidget {
   const QuizProgressCard({
     super.key,
     required this.percent,
-    required this.completedLessons,
-    required this.totalLessons,
+    required this.completedMinutes,
+    required this.targetMinutes,
   });
 
   final int percent;
-  final int completedLessons;
-  final int totalLessons;
+  final int completedMinutes;
+  final int targetMinutes;
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +97,7 @@ class QuizProgressCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Hoàn thành $completedLessons/$totalLessons bài học',
+                      'Đã học $completedMinutes/$targetMinutes phút mục tiêu',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -108,8 +108,10 @@ class QuizProgressCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Tăng tốc làm bài nào!',
+                    Text(
+                      percent >= 100
+                          ? 'Bạn đã hoàn thành mục tiêu hôm nay!'
+                          : 'Còn ${(targetMinutes - completedMinutes).clamp(0, targetMinutes)} phút nữa',
                       style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 11,
@@ -132,7 +134,7 @@ class QuizProgressCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          const StreakDots(activeCount: 3),
+          StreakDots(activeCount: ((percent / 20).ceil()).clamp(0, 5)),
         ],
       ),
     );
@@ -360,7 +362,11 @@ class ExamTile extends StatelessWidget {
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
-                            '${exam.difficulty}',
+                            result != null
+                                ? '${result!.correctCount * 10} Đ'
+                                : completedScore != null
+                                ? '${(completedScore <= 10 ? completedScore * 10 : completedScore).round()} Đ'
+                                : '${exam.difficulty}',
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 10,

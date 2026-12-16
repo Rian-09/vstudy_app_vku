@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/auth_theme.dart';
 
@@ -145,6 +146,13 @@ class AppTextField extends StatefulWidget {
 
 class _AppTextFieldState extends State<AppTextField> {
   late bool _isObscured = widget.obscureText;
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -174,32 +182,56 @@ class _AppTextFieldState extends State<AppTextField> {
                 const SizedBox(width: 8),
               ],
               Expanded(
-                child: TextField(
-                  controller: widget.controller,
-                  keyboardType: widget.keyboardType,
-                  textInputAction: widget.textInputAction,
-                  obscureText: _isObscured,
-                  readOnly: widget.readOnly,
-                  onTap: widget.onTap,
-                  onChanged: widget.onChanged,
-                  style:
-                      widget.fieldStyle ??
-                      const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        height: 20 / 14,
-                        color: AuthColors.text,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: widget.readOnly
+                      ? null
+                      : (_) => _focusNode.requestFocus(),
+                  child: SizedBox.expand(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextField(
+                        controller: widget.controller,
+                        focusNode: _focusNode,
+                        keyboardType: widget.keyboardType,
+                        textInputAction: widget.textInputAction,
+                        obscureText: _isObscured,
+                        readOnly: widget.readOnly,
+                        onTap: () {
+                          if (!widget.readOnly) {
+                            _focusNode.requestFocus();
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _focusNode.hasFocus) {
+                                SystemChannels.textInput.invokeMethod<void>(
+                                  'TextInput.show',
+                                );
+                              }
+                            });
+                          }
+                          widget.onTap?.call();
+                        },
+                        onChanged: widget.onChanged,
+                        style:
+                            widget.fieldStyle ??
+                            const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 14,
+                              height: 20 / 14,
+                              color: AuthColors.text,
+                            ),
+                        decoration: InputDecoration(
+                          hintText: widget.hint,
+                          hintStyle: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 14,
+                            height: 20 / 14,
+                            color: AuthColors.muted,
+                          ),
+                          isCollapsed: true,
+                          border: InputBorder.none,
+                        ),
                       ),
-                  decoration: InputDecoration(
-                    hintText: widget.hint,
-                    hintStyle: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      height: 20 / 14,
-                      color: AuthColors.muted,
                     ),
-                    isCollapsed: true,
-                    border: InputBorder.none,
                   ),
                 ),
               ),

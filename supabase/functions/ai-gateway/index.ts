@@ -392,6 +392,65 @@ Deno.serve(async (request) => {
   };
 
   try {
+    if (action === 'scan_timetable') {
+      const uploaded = body.uploaded_file;
+      const mimeType = typeof uploaded?.content_type === 'string' ? uploaded.content_type : '';
+      const encoded = typeof uploaded?.base64 === 'string' ? uploaded.base64 : '';
+      if (!/^image\/(png|jpeg|webp)$/.test(mimeType) || !encoded) {
+        return json({ code: 'invalid_timetable_image', error: 'Cần ảnh PNG, JPG hoặc WEBP để quét.' }, 400);
+      }
+      const bytes = decodeBase64(encoded);
+      if (!bytes) return json({ code: 'invalid_timetable_image', error: 'Dữ liệu ảnh không hợp lệ.' }, 422);
+      if (bytes.byteLength > MAX_UPLOAD_BYTES) {
+        return json({ code: 'file_too_large', error: 'Ảnh vượt quá giới hạn 15 MB.' }, 413);
+      }
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const generated = safeJson(await generate(
+        `Bạn trích xuất thời khóa biểu tuần theo đúng các cột ngày trong ảnh. Chỉ đưa lớp nhìn thấy rõ, không suy đoán ô mờ/trống; gộp tiết liên tiếp của cùng lớp. Trả day_label là CHỮ ĐÚNG NHƯ NHÃN ĐẦU CỘT, tuyệt đối không tự đổi sang số weekday: HAI hoặc "Thứ 2" = thứ hai (weekday 1); BA hoặc "Thứ 3" = thứ ba (weekday 2); TƯ hoặc "Thứ 4" = thứ tư (weekday 3); NĂM hoặc "Thứ 5" = thứ năm (weekday 4); SÁU hoặc "Thứ 6" = thứ sáu (weekday 5); BẢY hoặc "Thứ 7" = thứ bảy (weekday 6); CN/CHỦ NHẬT = chủ nhật (weekday 7). Lưu ý quan trọng: số trong chữ "Thứ 2" là tên ngày thứ hai, KHÔNG phải weekday 2. Ví dụ bảng VKU ghi HAI, BA, TƯ, NĂM, SÁU, BẢY, CN thì lần lượt ánh xạ weekday 1,2,3,4,5,6,7. Tiết học là số nguyên 1-10. Chỉ trả JSON đúng schema {"entries":[{"day_label":"HAI","periods":[1,2],"subject":"Tên môn","location":"Phòng hoặc chuỗi rỗng","note":"Ghi chú hoặc chuỗi rỗng"}],"diagnostics":[]}. Không bao gồm lịch thi/deadline ngoài lịch học tuần.`,
+        { mimeType, data: btoa(binary) },
+      )) as { entries?: unknown; diagnostics?: unknown } | null;
+      if (!generated || !Array.isArray(generated.entries)) {
+        throw Object.assign(new Error('AI không nhận diện được cấu trúc thời khóa biểu.'), { code: 'invalid_timetable_result', status: 422 });
+      }
+      const weekdayForLabel = (label: unknown): number | null => {
+        if (typeof label !== 'string') return null;
+        const normalized = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const labels: Record<string, number> = {
+          HAI: 1, THU2: 1, T2: 1, MON: 1, MONDAY: 1,
+          BA: 2, THU3: 2, T3: 2, TUE: 2, TUESDAY: 2,
+          TU: 3, THU4: 3, T4: 3, WED: 3, WEDNESDAY: 3,
+          NAM: 4, THU5: 4, T5: 4, THU: 4, THURSDAY: 4,
+          SAU: 5, THU6: 5, T6: 5, FRI: 5, FRIDAY: 5,
+          BAY: 6, THU7: 6, T7: 6, SAT: 6, SATURDAY: 6,
+          CN: 7, CHUNHAT: 7, SUNDAY: 7, SUN: 7,
+        };
+        return labels[normalized] ?? null;
+      };
+      const entries = generated.entries.filter((entry: unknown) => {
+        if (!entry || typeof entry !== 'object') return false;
+        const value = entry as { day_label?: unknown; periods?: unknown; subject?: unknown };
+        return weekdayForLabel(value.day_label) !== null
+          && Array.isArray(value.periods) && value.periods.some((period) => Number.isInteger(period) && period >= 1 && period <= 10)
+          && typeof value.subject === 'string' && value.subject.trim().length >= 2;
+      }).map((raw) => {
+        const entry = raw as Record<string, unknown>;
+        return {
+          weekday: weekdayForLabel(entry.day_label)!,
+          periods: [...new Set((entry.periods as unknown[]).filter((period): period is number => Number.isInteger(period) && period >= 1 && period <= 10))].sort((a, b) => a - b),
+          subject: String(entry.subject).trim().slice(0, 200),
+          location: typeof entry.location === 'string' ? entry.location.trim().slice(0, 100) : '',
+          note: typeof entry.note === 'string' ? entry.note.trim().slice(0, 500) : '',
+        };
+      });
+      return json({
+        entries,
+        diagnostics: Array.isArray(generated.diagnostics) ? generated.diagnostics.filter((item): item is string => typeof item === 'string').slice(0, 10) : [],
+        model,
+      });
+    }
+
     if (action === 'summarize') {
       const documentId = typeof body.document_id === 'string' ? body.document_id : null;
       let sourceName = '';

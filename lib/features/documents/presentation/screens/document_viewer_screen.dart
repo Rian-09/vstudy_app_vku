@@ -300,7 +300,9 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen>
         if (preview == null) {
           return Center(
             child: Text(
-              'Không tải được tệp tài liệu. Kiểm tra kết nối hoặc quyền truy cập.',
+              _documentOrNull?.isDownloaded == true
+                  ? 'Không mở được bản tài liệu đã lưu trên thiết bị.'
+                  : 'Tài liệu chưa được tải về để xem offline. Kết nối mạng để mở, rồi chọn Tải xuống để lần sau đọc không cần mạng.',
               textAlign: TextAlign.center,
               style: TextStyle(color: _viewerWarmText),
             ),

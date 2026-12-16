@@ -32,6 +32,9 @@ class StatsService extends ChangeNotifier {
   final Future<void> Function(String userId)? remoteGoalLoader;
   final Map<DateTime, List<StudyActivity>> _remoteActivitiesByDate = {};
   final Map<String, List<double>> _remoteDocumentProgressBySubject = {};
+  final Map<String, List<double>> _remoteQuizScoresBySubject = {};
+  final Map<String, int> _remoteQuizAttemptsBySubject = {};
+  final Map<String, int> _remoteCreditsBySubject = {};
   final Map<String, List<int>> _remoteDeadlineCountsBySubject = {};
   int _remoteOverdueDeadlineCount = 0;
   int? _remoteAverageQuizScore;
@@ -249,17 +252,13 @@ class StatsService extends ChangeNotifier {
 
   List<SubjectStudyStats> get subjects {
     final intervals = _syncService.activityIntervals;
-    final activitySubjects = <String>{
-      for (final interval in intervals)
-        if (interval.subject?.trim().isNotEmpty == true)
-          interval.subject!.trim(),
-    };
-    if (_remoteDocumentProgressBySubject.isEmpty && activitySubjects.isEmpty) {
+    if (_remoteDocumentProgressBySubject.isEmpty &&
+        _remoteQuizScoresBySubject.isEmpty) {
       return const [];
     }
     final subjectNames = {
       ..._remoteDocumentProgressBySubject.keys,
-      ...activitySubjects,
+      ..._remoteQuizScoresBySubject.keys,
     };
     return subjectNames
         .map((name) {
@@ -270,7 +269,7 @@ class StatsService extends ChangeNotifier {
               : progressValues.reduce((first, second) => first + second) /
                     progressValues.length;
           final subjectIntervals = intervals.where(
-            (interval) => interval.subject?.trim() == name,
+            (interval) => _activityMatchesSubject(interval.subject, name),
           );
           final minutes = subjectIntervals.fold<int>(
             0,
@@ -278,20 +277,42 @@ class StatsService extends ChangeNotifier {
                 total +
                 interval.endedAt.difference(interval.startedAt).inMinutes,
           );
+          final scores = _remoteQuizScoresBySubject[name] ?? const [];
+          final quizScore = scores.isEmpty
+              ? 0
+              : scores
+                        .map((score) => score <= 10 ? score * 10 : score)
+                        .reduce((first, second) => first + second)
+                        .round() ~/
+                    scores.length;
+          final quizCount = _remoteQuizAttemptsBySubject[name] ?? 0;
           return SubjectStudyStats(
             name: name,
-            credits: 0,
+            credits: _remoteCreditsBySubject[name] ?? 0,
             minutes: minutes,
-            quizScore: averageQuizScore,
+            quizScore: quizScore,
             flashcardCount: 0,
-            completedExercises: 0,
-            totalExercises: 0,
+            completedExercises: quizCount,
+            totalExercises: quizCount,
             chapters: progressValues.isEmpty
                 ? const []
                 : [ChapterProgress(title: 'Tài liệu', progress: progress)],
           );
         })
-        .toList(growable: false);
+        .toList(growable: false)
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  bool _activityMatchesSubject(String? rawSubject, String subjectName) {
+    final value = rawSubject?.trim();
+    if (value == null || value.isEmpty) return false;
+    if (value.toLowerCase() == subjectName.toLowerCase()) return true;
+    for (final subject in QuizService.subjects) {
+      if (subject.name.toLowerCase() == subjectName.toLowerCase()) {
+        return value == subject.id;
+      }
+    }
+    return false;
   }
 
   int get overdueDeadlineCount =>
@@ -490,12 +511,12 @@ class StatsService extends ChangeNotifier {
           .order('starts_at');
       attemptRows = await client
           .from('quiz_attempts')
-          .select('score, completed_at, duration_seconds')
+          .select('score, completed_at, duration_seconds, quizzes(subject_id, subjects(name, credits))')
           .eq('owner_id', userId)
           .not('score', 'is', null);
       documentProgressRows = await client
           .from('document_progress')
-          .select('progress, documents(subject_id, subjects(name))')
+          .select('progress, documents(subject_id, subjects(name, credits))')
           .eq('owner_id', userId);
     } catch (error) {
       _remoteDataError = error.toString();
@@ -505,6 +526,9 @@ class StatsService extends ChangeNotifier {
 
     _remoteActivitiesByDate.clear();
     _remoteDocumentProgressBySubject.clear();
+    _remoteQuizScoresBySubject.clear();
+    _remoteQuizAttemptsBySubject.clear();
+    _remoteCreditsBySubject.clear();
     _remoteDeadlineCountsBySubject.clear();
     _remoteOverdueDeadlineCount = 0;
     for (final raw in deadlineRows) {
@@ -565,14 +589,38 @@ class StatsService extends ChangeNotifier {
       final subject = document is Map<String, dynamic>
           ? document['subjects']
           : null;
-      final subjectName = subject is Map<String, dynamic>
-          ? subject['name'] as String?
-          : null;
+      final subjectName = subject is Map ? subject['name'] as String? : null;
       final progress = (row['progress'] as num?)?.toDouble();
-      if (subjectName == null || progress == null) continue;
+      if (subjectName == null || progress == null || progress <= 0) continue;
+      final normalizedName = subjectName.trim();
       _remoteDocumentProgressBySubject
-          .putIfAbsent(subjectName, () => [])
+          .putIfAbsent(normalizedName, () => [])
           .add(progress.clamp(0.0, 1.0));
+      if (subject is Map && subject['credits'] is num) {
+        _remoteCreditsBySubject[normalizedName] =
+            (subject['credits'] as num).toInt();
+      }
+    }
+    for (final raw in attemptRows) {
+      final row = Map<String, dynamic>.from(raw);
+      final score = row['score'];
+      final quiz = row['quizzes'];
+      final subject = quiz is Map ? quiz['subjects'] : null;
+      final name = subject is Map ? subject['name'] as String? : null;
+      if (score is! num || name == null || name.trim().isEmpty) continue;
+      final normalizedName = name.trim();
+      _remoteQuizScoresBySubject
+          .putIfAbsent(normalizedName, () => <double>[])
+          .add(score.toDouble());
+      _remoteQuizAttemptsBySubject.update(
+        normalizedName,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+      if (subject is Map && subject['credits'] is num) {
+        _remoteCreditsBySubject[normalizedName] =
+            (subject['credits'] as num).toInt();
+      }
     }
     _remoteLoaded = true;
     _remoteDataError = null;
@@ -585,6 +633,9 @@ class StatsService extends ChangeNotifier {
     _remoteDataError = null;
     _remoteActivitiesByDate.clear();
     _remoteDocumentProgressBySubject.clear();
+    _remoteQuizScoresBySubject.clear();
+    _remoteQuizAttemptsBySubject.clear();
+    _remoteCreditsBySubject.clear();
     _remoteDeadlineCountsBySubject.clear();
     _remoteOverdueDeadlineCount = 0;
     notifyListeners();

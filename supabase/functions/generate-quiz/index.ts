@@ -425,19 +425,23 @@ Deno.serve(async (request) => {
       }
     } else {
       const documentId = input.document_id!;
-      const { data: favorite, error: favoriteError } = await supabase
-        .from("document_progress")
-        .select("document_id")
-        .eq("owner_id", user.id)
-        .eq("document_id", documentId)
-        .eq("is_saved", true)
-        .maybeSingle();
-      if (favoriteError || !favorite) {
-        throw new HttpError(
-          "Chỉ có thể tạo quiz từ tài liệu bạn đã yêu thích.",
-          403,
-          "favorite_required",
-        );
+      // Admin quiz generation is a separate trusted workflow: admins may use
+      // any document visible to them. Regular users must still use favorites.
+      if (profile.role?.toUpperCase() !== "ADMIN") {
+        const { data: favorite, error: favoriteError } = await supabase
+          .from("document_progress")
+          .select("document_id")
+          .eq("owner_id", user.id)
+          .eq("document_id", documentId)
+          .eq("is_saved", true)
+          .maybeSingle();
+        if (favoriteError || !favorite) {
+          throw new HttpError(
+            "Chỉ có thể tạo quiz từ tài liệu bạn đã yêu thích.",
+            403,
+            "favorite_required",
+          );
+        }
       }
       const { data: document, error: documentError } = await supabase
         .from("documents")

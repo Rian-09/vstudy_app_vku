@@ -97,6 +97,10 @@ class SupabaseAuthDataSource implements AuthRemoteDataSource {
       email: email,
       password: password,
       data: {'full_name': fullName},
+      // Supabase must return confirmation links to an app URL, not the
+      // dashboard's default localhost URL. Add this exact URI to the
+      // Supabase Auth redirect allow-list.
+      emailRedirectTo: 'vstudy://auth-callback',
     );
   }
 

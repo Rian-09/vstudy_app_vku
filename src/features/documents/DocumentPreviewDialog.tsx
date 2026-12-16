@@ -29,6 +29,7 @@ export function DocumentPreviewDialog({
       const url = await createSignedDocumentUrl(document.file_path);
       if (extension === 'pdf') return { kind: 'pdf' as const, url };
       if (extension === 'docx') return { kind: 'docx' as const, url };
+      if (extension === 'ppt') return { kind: 'download-only' as const };
 
       const response = await fetch(url);
       if (!response.ok) {
@@ -147,6 +148,15 @@ export function DocumentPreviewDialog({
                 </p>
               </article>
             ))}
+          </div>
+        )}
+        {previewQuery.data?.kind === 'download-only' && (
+          <div className="grid h-full min-h-[65vh] place-items-center p-6 text-center">
+            <p className="max-w-md text-sm leading-6 text-brand-muted">
+              Tệp PowerPoint định dạng PPT cũ đã được tải lên. Trình duyệt không
+              hỗ trợ xem trước định dạng này; hãy chọn “Tải xuống” để mở bằng
+              PowerPoint hoặc LibreOffice.
+            </p>
           </div>
         )}
       </div>

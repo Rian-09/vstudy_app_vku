@@ -21,10 +21,6 @@ class QuizResultScreen extends ConsumerWidget {
         '${remainder.toString().padLeft(2, '0')}';
   }
 
-  void _goToQuizHome(BuildContext context) {
-    Navigator.of(context).popUntil((route) => route.settings.name == '/');
-  }
-
   void _review(BuildContext context) {
     Navigator.of(context).pushNamed<void>('/review', arguments: result);
   }
@@ -67,22 +63,10 @@ class QuizResultScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Kết Quả Bài Thi',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 24,
-                  height: 32 / 24,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black,
-                ),
-              ),
-              const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.fromLTRB(18, 17, 18, 14),
                 decoration: BoxDecoration(
-                  color: AuthColors.navy,
+                  color: const Color(0xFFFFC914),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Column(
@@ -96,18 +80,11 @@ class QuizResultScreen extends ConsumerWidget {
                         fontFamily: 'Inter',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFFFFF346),
+                        color: AuthColors.navy,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _ScoreGauge(
-                      percent: percent,
-                      correct: result.correctCount,
-                      total:
-                          result.correctCount +
-                          result.wrongCount +
-                          result.skippedCount,
-                    ),
+                    _ScoreGauge(percent: percent),
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -119,7 +96,7 @@ class QuizResultScreen extends ConsumerWidget {
                             fontSize: 16,
                             height: 22 / 16,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFFFFF346),
+                            color: AuthColors.navy,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -133,29 +110,14 @@ class QuizResultScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      percent >= 70
-                          ? 'Bạn đã vượt mức chuẩn với độ chính xác cao.'
-                          : 'Hãy xem lại lời giải để củng cố kiến thức.',
+                      '+ ${result.correctCount * 10} điểm',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 12,
                         height: 17 / 12,
-                        color: Colors.white,
+                        color: AuthColors.navy,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: _ResultPill(label: _durationLabel())),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _ResultPill(
-                            label: '+ ${result.correctCount * 10} Đ',
-                            highlight: true,
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),
@@ -165,10 +127,10 @@ class QuizResultScreen extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: _ResultMetric(
-                      value: '${result.wrongCount + result.skippedCount}',
-                      label: 'Câu sai',
-                      color: const Color(0xFFDB4040),
-                      icon: Icons.cancel_outlined,
+                      value: _durationLabel(),
+                      label: 'Thời gian',
+                      color: AuthColors.navy,
+                      icon: Icons.timer_outlined,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -183,10 +145,10 @@ class QuizResultScreen extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _ResultMetric(
-                      value: _durationLabel(),
-                      label: 'Mỗi câu',
-                      color: AuthColors.navy,
-                      icon: Icons.timer_outlined,
+                      value: '${result.wrongCount + result.skippedCount}',
+                      label: 'Sai',
+                      color: const Color(0xFFDB4040),
+                      icon: Icons.cancel_outlined,
                     ),
                   ),
                 ],
@@ -212,7 +174,7 @@ class QuizResultScreen extends ConsumerWidget {
                       children: [
                         const Expanded(
                           child: Text(
-                            'Phân tích kiến thức',
+                            'Phân tích theo chủ đề',
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 13,
@@ -234,6 +196,11 @@ class QuizResultScreen extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 14),
+                    if (topics.isEmpty)
+                      const Text(
+                        'Lượt làm này chưa có dữ liệu phân tích theo chủ đề.',
+                        style: TextStyle(fontSize: 11, color: Color(0xFF7D899F)),
+                      ),
                     for (var index = 0; index < topics.length; index++) ...[
                       if (index > 0) const SizedBox(height: 12),
                       _TopicResultBar(
@@ -292,57 +259,36 @@ class QuizResultScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              SizedBox(
-                height: 48,
-                child: FilledButton(
-                  onPressed: () => _review(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AuthColors.navy,
-                    foregroundColor: const Color(0xFFFFDF62),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    textStyle: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: const Text('Xem đáp án & Lời giải'),
-                ),
-              ),
-              const SizedBox(height: 9),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => _retry(context),
+                      onPressed: () => _review(context),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AuthColors.text,
                         backgroundColor: Colors.white,
-                        side: const BorderSide(color: AuthColors.navy),
+                        side: const BorderSide(color: Color(0xFFD7DCE5)),
+                        minimumSize: const Size.fromHeight(44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text('Xem câu sai'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => _retry(context),
+                      style: FilledButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        backgroundColor: AuthColors.navy,
                         minimumSize: const Size.fromHeight(44),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
                       child: const Text('Làm lại'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _goToQuizHome(context),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AuthColors.text,
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: AuthColors.navy),
-                        minimumSize: const Size.fromHeight(44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text('Về trang chủ'),
                     ),
                   ),
                 ],
@@ -363,87 +309,36 @@ class QuizResultScreen extends ConsumerWidget {
 }
 
 class _ScoreGauge extends StatelessWidget {
-  const _ScoreGauge({
-    required this.percent,
-    required this.correct,
-    required this.total,
-  });
+  const _ScoreGauge({required this.percent});
 
   final int percent;
-  final int correct;
-  final int total;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 148,
-      height: 148,
+      width: 102,
+      height: 102,
       child: Stack(
         alignment: Alignment.center,
         children: [
           SizedBox(
-            width: 142,
-            height: 142,
+            width: 94,
+            height: 94,
             child: CircularProgressIndicator(
               value: percent / 100,
-              strokeWidth: 13,
+              strokeWidth: 9,
               strokeCap: StrokeCap.round,
               backgroundColor: const Color(0xFFE7E3D8),
-              color: const Color(0xFFC9A227),
+              color: AuthColors.navy,
             ),
           ),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                '$percent%',
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 32,
-                  height: 38 / 32,
-                  fontWeight: FontWeight.w800,
-                  color: AuthColors.navy,
-                ),
-              ),
-              Text(
-                '$correct/$total câu đúng',
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 11,
-                  color: AuthColors.muted,
-                ),
-              ),
+              Text('$percent%', style: const TextStyle(fontFamily: 'Inter', fontSize: 22, fontWeight: FontWeight.w800, color: AuthColors.navy)),
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ResultPill extends StatelessWidget {
-  const _ResultPill({required this.label, this.highlight = false});
-
-  final String label;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 38,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: const Color(0xFF6B7280),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: highlight ? const Color(0xFFFFF346) : Colors.white,
-        ),
       ),
     );
   }
@@ -518,16 +413,27 @@ class _TopicResultBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: AuthColors.text,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: AuthColors.text,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$correct/$total',
+              style: const TextStyle(fontSize: 10, color: Color(0xFF7D899F)),
+            ),
+          ],
         ),
         const SizedBox(height: 5),
         ClipRRect(

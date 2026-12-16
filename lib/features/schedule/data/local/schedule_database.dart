@@ -42,12 +42,26 @@ class ScheduleSyncOperations extends Table {
 @DriftDatabase(tables: [CachedScheduleEvents, ScheduleSyncOperations])
 class ScheduleDatabase extends _$ScheduleDatabase {
   static final instance = ScheduleDatabase();
+  static final Map<String, ScheduleDatabase> _userDatabases = {};
 
-  ScheduleDatabase([QueryExecutor? executor])
+  static ScheduleDatabase forUser(String userId) => _userDatabases.putIfAbsent(
+    userId,
+    () => ScheduleDatabase(
+      null,
+      'vstudy_schedule_${userId.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_')}',
+    ),
+  );
+
+  ScheduleDatabase([
+    QueryExecutor? executor,
+    String databaseName = 'vstudy_schedule',
+  ]) : this.withName(executor, databaseName);
+
+  ScheduleDatabase.withName(QueryExecutor? executor, String databaseName)
     : super(
         executor ??
             driftDatabase(
-              name: 'vstudy_schedule',
+              name: databaseName,
               web: DriftWebOptions(
                 sqlite3Wasm: Uri.parse('sqlite3.wasm'),
                 driftWorker: Uri.parse('drift_worker.js'),
@@ -59,9 +73,8 @@ class ScheduleDatabase extends _$ScheduleDatabase {
   int get schemaVersion => 1;
 
   @override
-  MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
-  );
+  MigrationStrategy get migration =>
+      MigrationStrategy(onCreate: (m) => m.createAll());
 
   Future<void> upsertEvent(ScheduleEvent event) {
     return into(cachedScheduleEvents).insertOnConflictUpdate(
@@ -84,8 +97,9 @@ class ScheduleDatabase extends _$ScheduleDatabase {
     );
   }
 
-  Future<List<CachedScheduleEvent>> getEvents() =>
-      (select(cachedScheduleEvents)..orderBy([(row) => OrderingTerm(expression: row.startsAt)])).get();
+  Future<List<CachedScheduleEvent>> getEvents() => (select(
+    cachedScheduleEvents,
+  )..orderBy([(row) => OrderingTerm(expression: row.startsAt)])).get();
 
   Future<void> deleteEvent(String id) =>
       (delete(cachedScheduleEvents)..where((row) => row.id.equals(id))).go();
@@ -115,7 +129,9 @@ class ScheduleDatabase extends _$ScheduleDatabase {
 
   Future<void> markOperationFailed(int id, {required int attempts}) async {
     final delaySeconds = (1 << attempts.clamp(0, 5)).clamp(1, 30);
-    await (update(scheduleSyncOperations)..where((row) => row.id.equals(id))).write(
+    await (update(
+      scheduleSyncOperations,
+    )..where((row) => row.id.equals(id))).write(
       ScheduleSyncOperationsCompanion(
         attempts: Value(attempts + 1),
         nextRetryAt: Value(
@@ -125,4 +141,3 @@ class ScheduleDatabase extends _$ScheduleDatabase {
     );
   }
 }
-

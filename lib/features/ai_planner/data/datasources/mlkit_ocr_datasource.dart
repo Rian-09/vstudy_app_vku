@@ -32,8 +32,9 @@ class MlKitOcrDataSource {
     final recognizer = _recognizer ??= TextRecognizer(
       script: TextRecognitionScript.latin,
     );
-    final inputImage = InputImage.fromFilePath(imagePath);
-    final result = await recognizer.processImage(inputImage);
+    final result = await recognizer.processImage(
+      InputImage.fromFilePath(imagePath),
+    );
     return [
       for (var index = 0; index < result.blocks.length; index++)
         RecognizedTimetableBlock(

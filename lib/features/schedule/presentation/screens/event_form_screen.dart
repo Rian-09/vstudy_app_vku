@@ -5,6 +5,7 @@ import 'package:flutter_application_1/core/theme/auth_theme.dart';
 import 'package:flutter_application_1/core/widgets/auth_widgets.dart';
 import 'package:flutter_application_1/core/widgets/profile_dialogs.dart';
 import 'package:flutter_application_1/features/schedule/data/datasources/deadline_speech_service.dart';
+import 'package:flutter_application_1/features/schedule/data/datasources/reminder_service.dart';
 import 'package:flutter_application_1/features/schedule/data/models/calendar_event.dart';
 import 'package:flutter_application_1/features/schedule/data/models/schedule_event_id.dart';
 import 'package:flutter_application_1/features/schedule/domain/services/deadline_voice_parser.dart';
@@ -212,13 +213,36 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       setState(() {
         _isListening = false;
         _voiceError = null;
-        _voiceMessage = command.dueDate == null
-            ? 'Đã điền tên deadline. Chưa nhận ra ngày, vui lòng chọn ngày bên dưới.'
-            : 'Đã điền deadline ngày ${_formatDate(command.dueDate!)}. Hãy kiểm tra trước khi lưu.';
+        final recognized = <String>['Đã điền: ${command.title}'];
         if (command.dueDate != null) {
           _date = command.dueDate!;
           _dateController.text = _dateLabel;
+          recognized.add('ngày ${_formatDate(command.dueDate!)}');
+        } else {
+          recognized.add('chưa nhận ra ngày');
         }
+        if (command.startTime != null) {
+          _startTime = command.startTime!;
+          final endMinute = _startTime.hour * 60 + _startTime.minute + 60;
+          final safeEndMinute = endMinute.clamp(0, 23 * 60 + 59);
+          _endTime = TimeOfDay(
+            hour: safeEndMinute ~/ 60,
+            minute: safeEndMinute % 60,
+          );
+          recognized.add('lúc ${_startTime.format(context)}');
+        } else {
+          recognized.add('chưa nhận ra giờ');
+        }
+        if (command.reminder != null) {
+          _reminder = command.reminder!;
+          recognized.add(
+            command.reminder == 'Không nhắc trước'
+                ? 'không nhắc trước'
+                : 'nhắc ${command.reminder!.replaceFirst('Trước ', 'trước ')}',
+          );
+        }
+        _voiceMessage =
+            '${recognized.join(' · ')}. Vui lòng kiểm tra rồi xác nhận.';
         _isDirty = true;
       });
     } on FormatException catch (error) {
@@ -304,6 +328,42 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       reminder: _reminder,
       checklist: widget.event?.checklist ?? const [],
     );
+    final reminderService = ReminderService.instance;
+    var notificationsAllowed = await reminderService.notificationConsent;
+    if (notificationsAllowed == null && _reminder != 'Không nhắc trước') {
+      final enableNotifications = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Bật thông báo lịch?'),
+          content: const Text(
+            'V-STUDY cần quyền thông báo và quyền báo thức chính xác để nhắc sát thời gian bạn chọn. Android có thể mở Cài đặt để bạn cấp quyền báo thức. Bạn có muốn bật không?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Để sau'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Bật thông báo'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (enableNotifications == true) {
+        notificationsAllowed = await reminderService.requestPermissions();
+      } else {
+        await reminderService.setNotificationConsent(false);
+        notificationsAllowed = false;
+      }
+    } else if (notificationsAllowed == null) {
+      // No reminder is requested, so defer the first-time question.
+      notificationsAllowed = true;
+    }
+    if (notificationsAllowed == true && _reminder != 'Không nhắc trước') {
+      await reminderService.ensureExactAlarmPermission();
+    }
     final success = _isEditing
         ? await ref.read(scheduleControllerProvider.notifier).update(savedEvent)
         : await ref.read(scheduleControllerProvider.notifier).add(savedEvent);
@@ -320,7 +380,17 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => SuccessPopup(
-        message: _isEditing ? 'Cập nhật thành công!' : 'Thêm lịch thành công!',
+        message: _reminder != 'Không nhắc trước' && notificationsAllowed == true
+            ? _isEditing
+                  ? 'Cập nhật thành công! Nhắc lịch đã được bật.'
+                  : 'Thêm lịch thành công! Nhắc lịch đã được bật.'
+            : _reminder == 'Không nhắc trước'
+            ? _isEditing
+                  ? 'Đã cập nhật lịch, không bật nhắc trước.'
+                  : 'Đã thêm lịch, không bật nhắc trước.'
+            : _isEditing
+            ? 'Đã cập nhật lịch. Hãy bật quyền thông báo để nhận nhắc lịch.'
+            : 'Đã thêm lịch. Hãy bật quyền thông báo để nhận nhắc lịch.',
         autoCloseDuration: const Duration(milliseconds: 1500),
       ),
     );
@@ -745,13 +815,14 @@ class _RepeatReminderPanel extends StatelessWidget {
           _DropdownRow(
             label: 'Nhắc trước',
             value: reminder,
-            options: const [
+            options: {
               'Không nhắc trước',
               'Trước 10 phút',
               'Trước 30 phút',
               'Trước 1 tiếng',
               'Trước 1 ngày',
-            ],
+              reminder,
+            }.toList(),
             onChanged: onReminderChanged,
           ),
         ],

@@ -104,7 +104,7 @@ export function DocumentEditorDialog({
     setFiles((current) => [...current, ...valid]);
     setFileError(
       invalid.length
-        ? `Không hỗ trợ: ${invalid.map((file) => file.name).join(', ')}. Chỉ nhận PDF, DOCX, PPTX, TXT.`
+        ? `Không hỗ trợ: ${invalid.map((file) => file.name).join(', ')}. Chỉ nhận PDF, DOC, DOCX, PPT, PPTX, TXT.`
         : null,
     );
   };
@@ -177,7 +177,7 @@ export function DocumentEditorDialog({
                 Kéo thả tài liệu vào đây
               </p>
               <p className="mt-1 text-xs text-brand-muted">
-                PDF, DOCX, PPTX hoặc TXT; có thể chọn nhiều tệp.
+                PDF, DOC/DOCX, PPT/PPTX hoặc TXT; có thể chọn nhiều tệp.
               </p>
               <label className="mt-3 inline-flex cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-brand-blue hover:bg-slate-50">
                 Chọn tệp
@@ -185,7 +185,7 @@ export function DocumentEditorDialog({
                   type="file"
                   className="sr-only"
                   multiple
-                  accept=".pdf,.docx,.pptx,.txt"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
                   onChange={(event) => {
                     if (event.target.files) addFiles(event.target.files);
                     event.target.value = '';

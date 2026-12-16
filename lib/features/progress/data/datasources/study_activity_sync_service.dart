@@ -70,6 +70,17 @@ class StudyActivitySyncService extends ChangeNotifier {
   bool hasStoredEvent(String eventId) =>
       _records.any((record) => record['eventId'] == eventId);
 
+  List<Map<String, dynamic>> get pendingQuizAttempts => List.unmodifiable(
+    _records
+        .where(
+          (record) =>
+              record['table'] == 'quiz_attempts' &&
+              record['pending'] == true &&
+              record['payload'] is Map,
+        )
+        .map((record) => Map<String, dynamic>.from(record['payload'] as Map)),
+  );
+
   void reportLocalError(Object error) {
     _lastSyncError = error.toString();
     notifyListeners();

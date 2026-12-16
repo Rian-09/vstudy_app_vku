@@ -34,7 +34,8 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
   }) : _currentUserIdProvider =
            currentUserIdProvider ??
            (() => Supabase.instance.client.auth.currentUser?.id),
-       _preferencesProvider = preferencesProvider ?? SharedPreferences.getInstance;
+       _preferencesProvider =
+           preferencesProvider ?? SharedPreferences.getInstance;
 
   @visibleForTesting
   factory QuizService.forTesting({
@@ -46,6 +47,36 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
   );
 
   static final QuizService instance = QuizService._();
+
+  String _ownedQuizHeadersKey(String userId) => 'vstudy.quiz.headers.$userId';
+  String _ownedQuizContentKey(String userId, String quizId) =>
+      'vstudy.quiz.content.$userId.$quizId';
+  String _ownedAttemptsKey(String userId, int page) =>
+      'vstudy.quiz.attempts.$userId.$page';
+
+  Future<void> _cacheOwnedQuizContent(
+    SupabaseClient client,
+    String userId,
+    List<Map<String, dynamic>> headers,
+  ) async {
+    final ids = headers.map((row) => row['id'] as String).toList();
+    if (ids.isEmpty) return;
+    final rows = await client
+        .from('quizzes')
+        .select(
+          'id,title,subject_id,duration_minutes,mode,quiz_questions(id,question_text,explanation,sort_order,quiz_options(option_text,option_index,is_correct))',
+        )
+        .eq('created_by', userId)
+        .inFilter('id', ids);
+    final preferences = await _preferencesProvider();
+    for (final raw in rows as List) {
+      final quiz = Map<String, dynamic>.from(raw);
+      await preferences.setString(
+        _ownedQuizContentKey(userId, quiz['id'] as String),
+        jsonEncode(quiz),
+      );
+    }
+  }
 
   final String? Function() _currentUserIdProvider;
   final Future<SharedPreferences> Function() _preferencesProvider;
@@ -78,17 +109,44 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
     if (page < 0 || pageSize < 1 || pageSize > 100) {
       throw ArgumentError('Invalid quiz page bounds');
     }
-    final rows = await client
-        .from('quizzes')
-        .select(
-          'id,title,subject_id,duration_minutes,mode,source_type,source_document_id,review_status,created_at,submitted_at,reviewed_at,rejection_note',
-        )
-        .eq('created_by', client.auth.currentUser!.id)
-        .order('created_at', ascending: false)
-        .range(page * pageSize, (page + 1) * pageSize - 1);
-    return (rows as List)
-        .map((row) => UserQuizRecord.fromJson(Map<String, dynamic>.from(row)))
-        .toList(growable: false);
+    final userId = client.auth.currentUser!.id;
+    try {
+      final rows = await client
+          .from('quizzes')
+          .select(
+            'id,title,subject_id,duration_minutes,mode,source_type,source_document_id,review_status,created_at,submitted_at,reviewed_at,rejection_note,subjects(name),quiz_questions(id),source_document:documents!quizzes_source_document_id_fkey(title)',
+          )
+          .eq('created_by', userId)
+          .order('created_at', ascending: false)
+          .range(page * pageSize, (page + 1) * pageSize - 1);
+      final rawRows = (rows as List)
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+      final preferences = await _preferencesProvider();
+      await preferences.setString(
+        _ownedQuizHeadersKey(userId),
+        jsonEncode(rawRows),
+      );
+      try {
+        await _cacheOwnedQuizContent(client, userId, rawRows);
+      } catch (_) {
+        // Keep the online library usable even if question snapshots cannot be
+        // refreshed; a previously cached quiz may still be playable offline.
+      }
+      return rawRows.map(UserQuizRecord.fromJson).toList(growable: false);
+    } catch (_) {
+      final preferences = await _preferencesProvider();
+      final raw = preferences.getString(_ownedQuizHeadersKey(userId));
+      if (raw == null) return const [];
+      return (jsonDecode(raw) as List)
+          .skip(page * pageSize)
+          .take(pageSize)
+          .map(
+            (row) =>
+                UserQuizRecord.fromJson(Map<String, dynamic>.from(row as Map)),
+          )
+          .toList(growable: false);
+    }
   }
 
   /// Hydrates an owner-visible saved quiz into the existing quiz player cache.
@@ -98,15 +156,30 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
     final client = Supabase.instance.client;
     final userId = client.auth.currentUser?.id;
     if (userId == null) throw StateError('Bạn cần đăng nhập để mở đề ôn.');
-    final row = await client
-        .from('quizzes')
-        .select(
-          'id,title,subject_id,duration_minutes,mode,quiz_questions(id,question_text,explanation,sort_order,quiz_options(option_text,option_index,is_correct))',
-        )
-        .eq('id', quizId)
-        .eq('created_by', userId)
-        .single();
-    final quiz = Map<String, dynamic>.from(row);
+    Map<String, dynamic> quiz;
+    try {
+      final row = await client
+          .from('quizzes')
+          .select(
+            'id,title,subject_id,duration_minutes,mode,quiz_questions(id,question_text,explanation,sort_order,quiz_options(option_text,option_index,is_correct))',
+          )
+          .eq('id', quizId)
+          .eq('created_by', userId)
+          .single();
+      quiz = Map<String, dynamic>.from(row);
+      final preferences = await _preferencesProvider();
+      await preferences.setString(
+        _ownedQuizContentKey(userId, quizId),
+        jsonEncode(quiz),
+      );
+    } catch (_) {
+      final preferences = await _preferencesProvider();
+      final raw = preferences.getString(_ownedQuizContentKey(userId, quizId));
+      if (raw == null) {
+        throw StateError('Đề này chưa được lưu trên thiết bị để làm offline.');
+      }
+      quiz = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    }
     final rawQuestions =
         (quiz['quiz_questions'] as List? ?? const [])
             .map((value) => Map<String, dynamic>.from(value as Map))
@@ -177,43 +250,157 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
     if (page < 0 || pageSize < 1 || pageSize > 100) {
       throw ArgumentError('Invalid attempt page bounds');
     }
-    final rows = await client
-        .from('quiz_attempts')
-        .select('id,quiz_id,score,correct_count,completed_at,quizzes(title)')
-        .eq('owner_id', userId)
-        .not('completed_at', 'is', null)
-        .order('completed_at', ascending: false)
-        .range(page * pageSize, (page + 1) * pageSize - 1);
-    return (rows as List)
-        .map(
-          (row) =>
-              UserQuizAttemptRecord.fromJson(Map<String, dynamic>.from(row)),
-        )
-        .toList(growable: false);
+    try {
+      final rows = await client
+          .from('quiz_attempts')
+          .select(
+            'id,quiz_id,score,correct_count,wrong_count,skipped_count,duration_seconds,completed_at,quizzes(title,quiz_questions(id))',
+          )
+          .eq('owner_id', userId)
+          .not('completed_at', 'is', null)
+          .order('completed_at', ascending: false)
+          .range(page * pageSize, (page + 1) * pageSize - 1);
+      final rawRows = (rows as List)
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+      final preferences = await _preferencesProvider();
+      await preferences.setString(
+        _ownedAttemptsKey(userId, page),
+        jsonEncode(rawRows),
+      );
+      for (final row in rawRows) {
+        final attemptId = row['id'] as String?;
+        if (attemptId == null || row['completed_at'] == null) continue;
+        await preferences.setString(
+          'vstudy.quiz.result.$userId.$attemptId',
+          jsonEncode(row),
+        );
+      }
+      final records = rawRows
+          .map(UserQuizAttemptRecord.fromJson)
+          .toList(growable: false);
+      return (page == 0 ? _mergePendingOwnedAttempts(userId, records) : records)
+          .take(pageSize)
+          .toList(growable: false);
+    } catch (_) {
+      final preferences = await _preferencesProvider();
+      final raw = preferences.getString(_ownedAttemptsKey(userId, page));
+      if (raw == null) return const [];
+      final cached = (jsonDecode(raw) as List)
+          .map(
+            (row) => UserQuizAttemptRecord.fromJson(
+              Map<String, dynamic>.from(row as Map),
+            ),
+          )
+          .toList(growable: false);
+      return (page == 0 ? _mergePendingOwnedAttempts(userId, cached) : cached)
+          .take(pageSize)
+          .toList(growable: false);
+    }
+  }
+
+  List<UserQuizAttemptRecord> _mergePendingOwnedAttempts(
+    String userId,
+    List<UserQuizAttemptRecord> cached,
+  ) {
+    final byId = {for (final record in cached) record.id: record};
+    for (final payload
+        in StudyActivitySyncService.instance.pendingQuizAttempts) {
+      if (payload['owner_id'] != userId || payload['completed_at'] == null) {
+        continue;
+      }
+      final attemptId = payload['id'] as String?;
+      final quizId = payload['quiz_id'] as String?;
+      if (attemptId == null || quizId == null || byId.containsKey(attemptId)) {
+        continue;
+      }
+      final exam = examById(quizId);
+      byId[attemptId] = UserQuizAttemptRecord(
+        id: attemptId,
+        quizId: quizId,
+        quizTitle: exam?.title ?? 'Bài quiz đã làm',
+        score: (payload['score'] as num?)?.toDouble() ?? 0,
+        correctCount: (payload['correct_count'] as num?)?.toInt() ?? 0,
+        totalQuestions: exam?.questions.length ?? 0,
+        completedAt: DateTime.tryParse(payload['completed_at'] as String),
+      );
+    }
+    final merged = byId.values.toList(growable: false)
+      ..sort(
+        (a, b) => (b.completedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+            .compareTo(a.completedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
+      );
+    return merged;
   }
 
   Future<QuizResult> fetchOwnedAttemptResult(String attemptId) async {
     final client = Supabase.instance.client;
     final userId = client.auth.currentUser?.id;
     if (userId == null) throw StateError('Bạn cần đăng nhập để xem kết quả.');
-    final row = await client
-        .from('quiz_attempts')
-        .select('quiz_id,score,correct_count,wrong_count,skipped_count,duration_seconds,completed_at')
-        .eq('id', attemptId)
-        .eq('owner_id', userId)
-        .single();
-    final data = Map<String, dynamic>.from(row);
-    final completedAt = DateTime.tryParse(data['completed_at'] as String? ?? '');
-    if (completedAt == null) throw StateError('Lượt làm này chưa có kết quả hoàn tất.');
+    Map<String, dynamic> data;
+    try {
+      final row = await client
+          .from('quiz_attempts')
+          .select(
+            'quiz_id,score,correct_count,wrong_count,skipped_count,duration_seconds,completed_at,quizzes(quiz_questions(id))',
+          )
+          .eq('id', attemptId)
+          .eq('owner_id', userId)
+          .single();
+      data = Map<String, dynamic>.from(row);
+      final preferences = await _preferencesProvider();
+      await preferences.setString(
+        'vstudy.quiz.result.$userId.$attemptId',
+        jsonEncode(data),
+      );
+    } catch (_) {
+      final preferences = await _preferencesProvider();
+      final raw = preferences.getString(
+        'vstudy.quiz.result.$userId.$attemptId',
+      );
+      if (raw != null) {
+        data = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      } else {
+        final pending = StudyActivitySyncService.instance.pendingQuizAttempts
+            .where((item) => item['id'] == attemptId)
+            .firstOrNull;
+        if (pending == null) {
+          throw StateError('Kết quả này chưa được lưu offline.');
+        }
+        final exam = examById(pending['quiz_id'] as String);
+        data = {
+          ...pending,
+          'quizzes': {
+            'quiz_questions': List.filled(exam?.questions.length ?? 0, null),
+          },
+        };
+      }
+    }
+    final completedAt = DateTime.tryParse(
+      data['completed_at'] as String? ?? '',
+    );
+    if (completedAt == null) {
+      throw StateError('Lượt làm này chưa có kết quả hoàn tất.');
+    }
     final seconds = (data['duration_seconds'] as num?)?.toInt() ?? 0;
+    final quiz = data['quizzes'];
+    final questionRows = quiz is Map ? quiz['quiz_questions'] : null;
+    final questionCount = questionRows is List ? questionRows.length : 0;
+    final score = (data['score'] as num?)?.toDouble() ?? 0;
+    final storedCorrectCount = (data['correct_count'] as num?)?.toInt() ?? 0;
+    final normalizedPercent = score <= 10 ? score * 10 : score;
+    final correctCount =
+        storedCorrectCount > 0 || normalizedPercent <= 0 || questionCount == 0
+        ? storedCorrectCount
+        : (questionCount * normalizedPercent / 100).round();
     return QuizResult(
       examId: data['quiz_id'] as String,
-      correctCount: (data['correct_count'] as num?)?.toInt() ?? 0,
+      correctCount: correctCount,
       wrongCount: (data['wrong_count'] as num?)?.toInt() ?? 0,
       skippedCount: (data['skipped_count'] as num?)?.toInt() ?? 0,
       durationMinutes: seconds ~/ 60,
       durationSeconds: seconds,
-      score: (data['score'] as num?)?.toDouble() ?? 0,
+      score: score,
       completedAt: completedAt,
     );
   }
@@ -323,7 +510,8 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
         0,
         questions.length - 1,
       );
-      _startedAt = DateTime.tryParse(data['startedAt'] as String? ?? '') ??
+      _startedAt =
+          DateTime.tryParse(data['startedAt'] as String? ?? '') ??
           DateTime.now();
       _resumeUpdatedAt =
           DateTime.tryParse(data['updatedAt'] as String? ?? '')?.toLocal() ??
@@ -403,6 +591,7 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
     _isTimed = false;
     _lastResult = null;
     recentResults.clear();
+    _savedWrongQuestions.clear();
     WidgetsBinding.instance.removeObserver(this);
     notifyListeners();
   }
@@ -508,6 +697,123 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
 
   static final recentResults = <QuizResult>[];
 
+  Future<void> hydrateFromCache() async {
+    final userId = _currentUserIdProvider();
+    if (userId == null) return;
+    final preferences = await _preferencesProvider();
+    final raw = preferences.getString('vstudy.quiz.bank.$userId');
+    if (raw == null) return;
+    try {
+      final data = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final cachedSubjects = (data['subjects'] as List)
+          .map((item) {
+            final row = Map<String, dynamic>.from(item as Map);
+            return Subject(
+              id: row['id'] as String,
+              name: row['name'] as String,
+              imageAsset: row['imageAsset'] as String,
+              questionCount: row['questionCount'] as int,
+              examCount: row['examCount'] as int,
+              rating: (row['rating'] as num).toDouble(),
+              progress: (row['progress'] as num).toDouble(),
+            );
+          })
+          .toList(growable: false);
+      final cachedExams = (data['exams'] as List)
+          .map((item) {
+            final row = Map<String, dynamic>.from(item as Map);
+            final questions = (row['questions'] as List)
+                .map((questionItem) {
+                  final question = Map<String, dynamic>.from(
+                    questionItem as Map,
+                  );
+                  return Question(
+                    id: question['id'] as String,
+                    examId: question['examId'] as String,
+                    topic: question['topic'] as String,
+                    chapterTitle: question['chapterTitle'] as String,
+                    text: question['text'] as String,
+                    options: (question['options'] as List).cast<String>(),
+                    correctIndex: question['correctIndex'] as int,
+                    explanation: question['explanation'] as String,
+                  );
+                })
+                .toList(growable: false);
+            return Exam(
+              id: row['id'] as String,
+              subjectId: row['subjectId'] as String,
+              title: row['title'] as String,
+              chapterTitle: row['chapterTitle'] as String,
+              questionCount: row['questionCount'] as int,
+              durationMinutes: row['durationMinutes'] as int,
+              difficulty: row['difficulty'] as int,
+              questions: questions,
+              mode: row['mode'] == 'exam' ? QuizMode.exam : QuizMode.practice,
+              shuffleOptions: row['shuffleOptions'] as bool? ?? false,
+            );
+          })
+          .toList(growable: false);
+      if (cachedSubjects.isNotEmpty && cachedExams.isNotEmpty) {
+        subjects = cachedSubjects;
+        exams = cachedExams;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Retain the bundled bank if the local snapshot is incomplete.
+    }
+  }
+
+  Future<void> _persistQuizBank(String userId) async {
+    final preferences = await _preferencesProvider();
+    await preferences.setString(
+      'vstudy.quiz.bank.$userId',
+      jsonEncode({
+        'subjects': subjects
+            .map(
+              (subject) => {
+                'id': subject.id,
+                'name': subject.name,
+                'imageAsset': subject.imageAsset,
+                'questionCount': subject.questionCount,
+                'examCount': subject.examCount,
+                'rating': subject.rating,
+                'progress': subject.progress,
+              },
+            )
+            .toList(growable: false),
+        'exams': exams
+            .map(
+              (exam) => {
+                'id': exam.id,
+                'subjectId': exam.subjectId,
+                'title': exam.title,
+                'chapterTitle': exam.chapterTitle,
+                'questionCount': exam.questionCount,
+                'durationMinutes': exam.durationMinutes,
+                'difficulty': exam.difficulty,
+                'mode': exam.mode.name,
+                'shuffleOptions': exam.shuffleOptions,
+                'questions': exam.questions
+                    .map(
+                      (question) => {
+                        'id': question.id,
+                        'examId': question.examId,
+                        'topic': question.topic,
+                        'chapterTitle': question.chapterTitle,
+                        'text': question.text,
+                        'options': question.options,
+                        'correctIndex': question.correctIndex,
+                        'explanation': question.explanation,
+                      },
+                    )
+                    .toList(growable: false),
+              },
+            )
+            .toList(growable: false),
+      }),
+    );
+  }
+
   Future<void> hydrateFromSupabase(SupabaseClient client) async {
     final subjectRows = await client
         .from('subjects')
@@ -590,8 +896,6 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
         ),
       );
     }
-    if (remoteExams.isEmpty) return;
-
     final remoteSubjects = <Subject>[];
     for (final raw in subjectRows as List) {
       final row = Map<String, dynamic>.from(raw);
@@ -612,9 +916,12 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
         ),
       );
     }
-    if (remoteSubjects.isEmpty) return;
     subjects = remoteSubjects;
     exams = remoteExams;
+    final userId = client.auth.currentUser?.id;
+    if (userId != null && remoteSubjects.isNotEmpty && remoteExams.isNotEmpty) {
+      await _persistQuizBank(userId);
+    }
     await _hydrateAttemptHistory(client);
     notifyListeners();
   }
@@ -657,6 +964,13 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
       if (completedAt == null) continue;
       final examId = row['quiz_id'] as String;
       final exam = examById(examId);
+      final score = (row['score'] as num? ?? 0).toDouble();
+      final storedCorrectCount = (row['correct_count'] as num?)?.toInt() ?? 0;
+      final normalizedPercent = score <= 10 ? score * 10 : score;
+      final correctCount =
+          storedCorrectCount > 0 || normalizedPercent <= 0 || exam == null
+          ? storedCorrectCount
+          : (exam.questionCount * normalizedPercent / 100).round();
       final storedAnswers = answersByAttempt[row['id'] as String?] ?? const {};
       final orderedAnswers =
           exam?.questions
@@ -686,13 +1000,13 @@ class QuizService extends ChangeNotifier with WidgetsBindingObserver {
       remoteResults.add(
         QuizResult(
           examId: examId,
-          correctCount: (row['correct_count'] as num?)?.toInt() ?? 0,
+          correctCount: correctCount,
           wrongCount: (row['wrong_count'] as num?)?.toInt() ?? 0,
           skippedCount: (row['skipped_count'] as num?)?.toInt() ?? 0,
           durationMinutes:
               ((row['duration_seconds'] as num?)?.toInt() ?? 0) ~/ 60,
           durationSeconds: (row['duration_seconds'] as num?)?.toInt() ?? 0,
-          score: (row['score'] as num? ?? 0).toDouble(),
+          score: score,
           completedAt: DateTime.parse(completedAt).toLocal(),
           answers: answerIndexes,
         ),

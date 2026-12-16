@@ -59,30 +59,27 @@ class _SubjectStatsScreenState extends State<SubjectStatsScreen> {
                   children: [
                     StatsPageHeader(
                       title: 'Theo môn học',
-                      subtitle: '${subject.name} · ${subject.credits} tín chỉ',
+                      subtitle: subject.credits > 0
+                          ? '${subject.name} · ${subject.credits} tín chỉ'
+                          : subject.name,
                       onBack: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
                       height: 56,
-                      child: Row(
-                        children: [
-                          for (
-                            var index = 0;
-                            index < subjects.length;
-                            index++
-                          ) ...[
-                            if (index > 0) const SizedBox(width: 8),
-                            Expanded(
-                              child: _SubjectChip(
-                                subject: subjects[index],
-                                selected: index == _selectedIndex,
-                                onTap: () =>
-                                    setState(() => _selectedIndex = index),
-                              ),
-                            ),
-                          ],
-                        ],
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: subjects.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(width: 8),
+                        itemBuilder: (context, index) => SizedBox(
+                          width: 118,
+                          child: _SubjectChip(
+                            subject: subjects[index],
+                            selected: index == _selectedIndex,
+                            onTap: () => setState(() => _selectedIndex = index),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),

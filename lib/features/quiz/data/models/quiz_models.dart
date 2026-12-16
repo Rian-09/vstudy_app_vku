@@ -185,6 +185,9 @@ class UserQuizRecord {
     required this.durationMinutes,
     required this.mode,
     required this.sourceType,
+    this.subjectName,
+    this.questionCount = 0,
+    this.sourceDocumentTitle,
     this.sourceDocumentId,
     required this.reviewStatus,
     required this.createdAt,
@@ -199,6 +202,9 @@ class UserQuizRecord {
   final int durationMinutes;
   final QuizMode mode;
   final String sourceType;
+  final String? subjectName;
+  final int questionCount;
+  final String? sourceDocumentTitle;
   final String? sourceDocumentId;
   final UserQuizReviewStatus reviewStatus;
   final DateTime createdAt;
@@ -211,6 +217,9 @@ class UserQuizRecord {
       (value) => value.name == json['review_status'],
       orElse: () => UserQuizReviewStatus.private,
     );
+    final subject = json['subjects'];
+    final questions = json['quiz_questions'];
+    final document = json['source_document'];
     return UserQuizRecord(
       id: json['id'] as String,
       title: json['title'] as String,
@@ -218,6 +227,11 @@ class UserQuizRecord {
       durationMinutes: json['duration_minutes'] as int,
       mode: json['mode'] == 'exam' ? QuizMode.exam : QuizMode.practice,
       sourceType: json['source_type'] as String? ?? 'uploaded',
+      subjectName: subject is Map ? subject['name'] as String? : null,
+      questionCount: questions is List ? questions.length : 0,
+      sourceDocumentTitle: document is Map
+          ? document['title'] as String?
+          : null,
       sourceDocumentId: json['source_document_id'] as String?,
       reviewStatus: status,
       createdAt: DateTime.parse(json['created_at'] as String),
@@ -237,6 +251,7 @@ class UserQuizAttemptRecord {
     required this.score,
     required this.correctCount,
     required this.completedAt,
+    this.totalQuestions = 0,
   });
 
   final String id;
@@ -244,17 +259,26 @@ class UserQuizAttemptRecord {
   final String quizTitle;
   final double score;
   final int correctCount;
+  final int totalQuestions;
   final DateTime? completedAt;
 
   factory UserQuizAttemptRecord.fromJson(Map<String, dynamic> json) {
     final quiz = json['quizzes'];
+    final questionRows = quiz is Map ? quiz['quiz_questions'] : null;
+    final questionCount = questionRows is List ? questionRows.length : 0;
+    final score = (json['score'] as num?)?.toDouble() ?? 0;
+    final storedCorrectCount = (json['correct_count'] as num?)?.toInt() ?? 0;
+    final normalizedPercent = score <= 10 ? score * 10 : score;
     return UserQuizAttemptRecord(
       id: json['id'] as String,
       quizId: json['quiz_id'] as String,
       quizTitle: quiz is Map ? quiz['title'] as String? ?? 'Đề ôn' : 'Đề ôn',
-      score: (json['score'] as num?)?.toDouble() ?? 0,
-      correctCount: (json['correct_count'] as num?)?.toInt() ?? 0,
+      score: score,
+      correctCount: storedCorrectCount > 0 || normalizedPercent <= 0 || questionCount == 0
+          ? storedCorrectCount
+          : (questionCount * normalizedPercent / 100).round(),
       completedAt: DateTime.tryParse(json['completed_at'] as String? ?? ''),
+      totalQuestions: questionCount,
     );
   }
 }
