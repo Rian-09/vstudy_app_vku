@@ -25,7 +25,9 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
-        final restored = await ref.read(gmailRepositoryProvider).restoreConnection();
+        final restored = await ref
+            .read(gmailRepositoryProvider)
+            .restoreConnection();
         if (mounted && restored) setState(() => _connected = true);
       } catch (_) {
         // Keep the disconnected state if Google cannot restore silently.
@@ -61,9 +63,11 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
     try {
       final changes = await scanScheduleMails(ref);
       if (!mounted) return;
-      _message(changes.isEmpty
-          ? 'Không tìm thấy thông báo lịch học mới.'
-          : 'Đã lưu ${changes.length} thay đổi để bạn xem và xác nhận.');
+      _message(
+        changes.isEmpty
+            ? 'Không tìm thấy thông báo lịch học mới.'
+            : 'Đã lưu ${changes.length} thay đổi để bạn xem và xác nhận.',
+      );
     } catch (error) {
       if (mounted) _message('Không thể quét email: $error');
     } finally {
@@ -77,7 +81,14 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
       await ref.read(googleCalendarSyncServiceProvider).sync();
       if (mounted) _message('Đã đồng bộ lịch V-STUDY lên Google Calendar.');
     } catch (error) {
-      if (mounted) _message('Không thể đồng bộ Google Calendar: $error');
+      if (mounted) {
+        final details = error.toString();
+        _message(
+          details.contains('insufficient_scope')
+              ? 'Google Calendar cần được cấp thêm quyền. Nhấn “Kết nối Google” để xác nhận quyền rồi thử lại.'
+              : 'Không thể đồng bộ Google Calendar. Kiểm tra kết nối mạng rồi thử lại.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -87,13 +98,14 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
     setState(() => _busy = true);
     try {
       await ref.read(applyScheduleChangeUseCaseProvider)(change);
-      await ref.read(scheduleChangeRepositoryProvider).setStatus(
-        change.id,
-        ScheduleChangeStatus.confirmed,
-      );
+      await ref
+          .read(scheduleChangeRepositoryProvider)
+          .setStatus(change.id, ScheduleChangeStatus.confirmed);
       if (!mounted) return;
       final userId = ref.read(currentUserProvider)?.id;
-      if (userId != null) ref.invalidate(pendingScheduleChangesProvider(userId));
+      if (userId != null) {
+        ref.invalidate(pendingScheduleChangesProvider(userId));
+      }
       ref.invalidate(scheduleOccurrenceOverridesProvider);
       ref.invalidate(scheduleControllerProvider);
       _message('Đã cập nhật đúng buổi học trong lịch.');
@@ -107,12 +119,13 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
   Future<void> _reject(ScheduleChange change) async {
     setState(() => _busy = true);
     try {
-      await ref.read(scheduleChangeRepositoryProvider).setStatus(
-        change.id,
-        ScheduleChangeStatus.rejected,
-      );
+      await ref
+          .read(scheduleChangeRepositoryProvider)
+          .setStatus(change.id, ScheduleChangeStatus.rejected);
       final userId = ref.read(currentUserProvider)?.id;
-      if (userId != null) ref.invalidate(pendingScheduleChangesProvider(userId));
+      if (userId != null) {
+        ref.invalidate(pendingScheduleChangesProvider(userId));
+      }
     } catch (error) {
       if (mounted) _message('Không thể bỏ qua thông báo: $error');
     } finally {
@@ -121,7 +134,8 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
   }
 
   void _message(String value) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(value)));
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +146,9 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Thay đổi lịch học')),
       body: user == null
-          ? const Center(child: Text('Vui lòng đăng nhập để xem thay đổi lịch.'))
+          ? const Center(
+              child: Text('Vui lòng đăng nhập để xem thay đổi lịch.'),
+            )
           : Column(
               children: [
                 Padding(
@@ -141,9 +157,11 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: _busy || _connected ? null : _connect,
+                          onPressed: _busy ? null : _connect,
                           icon: const Icon(Icons.account_circle_outlined),
-                          label: Text(_connected ? 'Đã kết nối Google' : 'Kết nối Google'),
+                          label: Text(
+                            _connected ? 'Cấp quyền Google' : 'Kết nối Google',
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -153,7 +171,9 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
                           icon: _busy
                               ? const SizedBox.square(
                                   dimension: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               : const Icon(Icons.sync),
                           label: const Text('Quét mail'),
@@ -177,24 +197,35 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
                   child: pending == null
                       ? const SizedBox.shrink()
                       : pending.when(
-                          loading: () => const Center(child: CircularProgressIndicator()),
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
                           error: (error, _) => Center(
                             child: Text('Không tải được thay đổi lịch: $error'),
                           ),
                           data: (changes) => changes.isEmpty
                               ? const Center(
-                                  child: Text('Chưa có thay đổi lịch nào đang chờ xác nhận.'),
+                                  child: Text(
+                                    'Chưa có thay đổi lịch nào đang chờ xác nhận.',
+                                  ),
                                 )
                               : ListView.separated(
-                                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                                  itemCount: changes.length,
-                                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                                  itemBuilder: (context, index) => _ScheduleChangeCard(
-                                    change: changes[index],
-                                    busy: _busy,
-                                    onConfirm: () => _confirm(changes[index]),
-                                    onReject: () => _reject(changes[index]),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    0,
+                                    16,
+                                    24,
                                   ),
+                                  itemCount: changes.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 10),
+                                  itemBuilder: (context, index) =>
+                                      _ScheduleChangeCard(
+                                        change: changes[index],
+                                        busy: _busy,
+                                        onConfirm: () =>
+                                            _confirm(changes[index]),
+                                        onReject: () => _reject(changes[index]),
+                                      ),
                                 ),
                         ),
                 ),
@@ -236,9 +267,19 @@ class _ScheduleChangeCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(child: OutlinedButton(onPressed: busy ? null : onReject, child: const Text('Bỏ qua'))),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : onReject,
+                  child: const Text('Bỏ qua'),
+                ),
+              ),
               const SizedBox(width: 8),
-              Expanded(child: FilledButton(onPressed: busy ? null : onConfirm, child: const Text('Xác nhận'))),
+              Expanded(
+                child: FilledButton(
+                  onPressed: busy ? null : onConfirm,
+                  child: const Text('Xác nhận'),
+                ),
+              ),
             ],
           ),
         ],
@@ -263,7 +304,9 @@ class _ScheduleChangeCard extends StatelessWidget {
     if (updated != null) parts.add('Ngày mới: $updated');
     if (change.slot.isNotEmpty) parts.add('Giờ: ${change.slot}');
     if (change.room.isNotEmpty) parts.add('Phòng: ${change.room}');
-    return parts.isEmpty ? 'Email chưa nêu ngày/giờ cụ thể.' : parts.join(' · ');
+    return parts.isEmpty
+        ? 'Email chưa nêu ngày/giờ cụ thể.'
+        : parts.join(' · ');
   }
 
   String? _date(DateTime? value) => value == null

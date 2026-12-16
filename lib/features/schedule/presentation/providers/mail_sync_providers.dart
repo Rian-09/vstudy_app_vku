@@ -86,7 +86,7 @@ Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
     today: DateTime.now(),
     subjects: user.subjects,
   );
-  await ScheduleChangeNotificationService.instance.showDetected(result.length);
+  await ScheduleChangeNotificationService.instance.showDetected(result);
   ref.invalidate(pendingScheduleChangesProvider(user.id));
   final preferences = await SharedPreferences.getInstance();
   await preferences.setInt(
@@ -98,7 +98,7 @@ Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
 
 bool _automaticMailScanRunning = false;
 
-/// Runs only after an explicit Google connection and at most once every 6 hours.
+/// Runs only after an explicit Google connection and at most once every 15 minutes.
 Future<void> maybeAutoScanScheduleMails(WidgetRef ref) async {
   if (_automaticMailScanRunning) return;
   final user = ref.read(currentUserProvider);
@@ -108,7 +108,7 @@ Future<void> maybeAutoScanScheduleMails(WidgetRef ref) async {
   final lastScan = preferences.getInt(scanKey) ?? 0;
   final now = DateTime.now();
   if (now.millisecondsSinceEpoch - lastScan <
-      const Duration(hours: 6).inMilliseconds) {
+      const Duration(minutes: 15).inMilliseconds) {
     return;
   }
   _automaticMailScanRunning = true;

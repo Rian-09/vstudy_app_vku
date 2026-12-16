@@ -9,8 +9,8 @@ class ScheduleChangeNotificationService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
-  Future<void> showDetected(int count) async {
-    if (kIsWeb || count <= 0) return;
+  Future<void> showDetected(List<Map<String, Object?>> changes) async {
+    if (kIsWeb || changes.isEmpty) return;
     try {
       if (!_initialized) {
         await _plugin.initialize(
@@ -21,10 +21,24 @@ class ScheduleChangeNotificationService {
         );
         _initialized = true;
       }
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      await android?.requestNotificationsPermission();
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      await ios?.requestPermissions(alert: true, badge: true, sound: true);
+      final first = changes.first;
+      final extra = changes.length > 1
+          ? ' và ${changes.length - 1} thay đổi khác'
+          : '';
       await _plugin.show(
         id: 913042,
-        title: 'V-STUDY: Có thay đổi thời khóa biểu',
-        body: 'Có $count thông báo lịch đang chờ bạn xác nhận.',
+        title: 'V-STUDY: ${_changeLabel(first['type'])}',
+        body: '${_changeSummary(first)}$extra. Mở ứng dụng để xác nhận.',
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
             'vstudy_schedule_changes',
@@ -39,5 +53,44 @@ class ScheduleChangeNotificationService {
     } catch (error) {
       debugPrint('Could not show schedule change notification: $error');
     }
+  }
+
+  String _changeLabel(Object? type) => switch (type) {
+    'cancel' => 'Có buổi học được báo nghỉ',
+    'makeup' => 'Có lịch học bù mới',
+    'room_change' => 'Có thay đổi phòng học',
+    'time_change' => 'Có thay đổi giờ học',
+    'exam' => 'Có lịch thi mới',
+    _ => 'Phát hiện thay đổi lịch học',
+  };
+
+  String _changeSummary(Map<String, Object?> change) {
+    final type = change['type'];
+    final subject = (change['subject'] as String?)?.trim();
+    final originalDate = _formatDate(change['original_date']);
+    final newDate = _formatDate(change['new_date']);
+    final room = (change['room'] as String?)?.trim();
+    final subjectText = subject == null || subject.isEmpty
+        ? 'Môn học'
+        : subject;
+    return switch (type) {
+      'cancel' =>
+        'Nghỉ học: $subjectText${originalDate == null ? '' : ' ngày $originalDate'}',
+      'makeup' =>
+        'Học bù: $subjectText${newDate == null ? '' : ' ngày $newDate'}',
+      'room_change' =>
+        'Đổi phòng: $subjectText${room == null || room.isEmpty ? '' : ' sang phòng $room'}',
+      'time_change' =>
+        'Đổi giờ: $subjectText${newDate == null ? '' : ' ngày $newDate'}',
+      'exam' =>
+        'Lịch thi: $subjectText${newDate == null ? '' : ' ngày $newDate'}',
+      _ => 'Thông báo mới về $subjectText',
+    };
+  }
+
+  String? _formatDate(Object? value) {
+    if (value is! String) return null;
+    final date = DateTime.tryParse(value);
+    return date == null ? null : '${date.day}/${date.month}';
   }
 }

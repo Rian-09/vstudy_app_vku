@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -151,11 +153,14 @@ class _ScheduleMailAutoScanner extends ConsumerStatefulWidget {
 class _ScheduleMailAutoScannerState
     extends ConsumerState<_ScheduleMailAutoScanner>
     with WidgetsBindingObserver {
+  Timer? _timer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _scanIfDue());
+    _timer = Timer.periodic(const Duration(minutes: 15), (_) => _scanIfDue());
   }
 
   @override
@@ -169,6 +174,7 @@ class _ScheduleMailAutoScannerState
 
   @override
   void dispose() {
+    _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

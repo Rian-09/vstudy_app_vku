@@ -10,7 +10,8 @@ import '../../domain/entities/schedule_mail.dart';
 
 const gmailScopes = <String>[
   'https://www.googleapis.com/auth/gmail.readonly',
-  'https://www.googleapis.com/auth/calendar.events',
+  // CalendarList and Calendars APIs need calendar-level permission.
+  'https://www.googleapis.com/auth/calendar',
 ];
 
 const googleServerClientId =

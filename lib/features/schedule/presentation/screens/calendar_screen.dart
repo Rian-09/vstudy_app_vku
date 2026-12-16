@@ -820,10 +820,13 @@ class _CalendarTop extends StatelessWidget {
                     const Expanded(
                       child: Text(
                         'Thời gian biểu',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'Inter',
-                          fontSize: 20,
-                          height: 25 / 20,
+                          fontSize: 17,
+                          height: 22 / 17,
                           fontWeight: FontWeight.w700,
                           color: _calendarNavy,
                         ),
@@ -838,6 +841,10 @@ class _CalendarTop extends StatelessWidget {
                             style: IconButton.styleFrom(
                               backgroundColor: Colors.white,
                               foregroundColor: _calendarNavy,
+                              minimumSize: const Size(36, 36),
+                              maximumSize: const Size(36, 36),
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
                             ),
                             icon: Badge(
                               isLabelVisible: pendingChangesCount > 0,
@@ -857,6 +864,10 @@ class _CalendarTop extends StatelessWidget {
                             style: IconButton.styleFrom(
                               backgroundColor: Colors.white,
                               foregroundColor: _calendarNavy,
+                              minimumSize: const Size(36, 36),
+                              maximumSize: const Size(36, 36),
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
                             ),
                             icon: const Icon(Icons.mic_none, size: 20),
                           ),
@@ -868,6 +879,10 @@ class _CalendarTop extends StatelessWidget {
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: _calendarNavy,
+                            minimumSize: const Size(36, 36),
+                            maximumSize: const Size(36, 36),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
                           ),
                           icon: const Icon(
                             Icons.document_scanner_outlined,
@@ -876,7 +891,7 @@ class _CalendarTop extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         SizedBox(
-                          height: 40,
+                          height: 36,
                           child: FilledButton.icon(
                             onPressed: onAdd,
                             icon: const Icon(Icons.add, size: 20),
