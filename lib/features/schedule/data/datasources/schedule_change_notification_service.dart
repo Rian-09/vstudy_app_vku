@@ -9,18 +9,34 @@ class ScheduleChangeNotificationService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
+  Future<void> showSyncProblem(String message) async {
+    if (kIsWeb) return;
+    try {
+      await _initialize();
+      await _plugin.show(
+        id: 913043,
+        title: 'V-STUDY · Chưa đồng bộ được email',
+        body: message,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'vstudy_schedule_changes',
+            'Thay đổi thời khóa biểu',
+            channelDescription: 'Thông báo thay đổi lịch học từ email trường',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Could not show schedule sync problem notification: $error');
+    }
+  }
+
   Future<void> showDetected(List<Map<String, Object?>> changes) async {
     if (kIsWeb || changes.isEmpty) return;
     try {
-      if (!_initialized) {
-        await _plugin.initialize(
-          settings: const InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-            iOS: DarwinInitializationSettings(),
-          ),
-        );
-        _initialized = true;
-      }
+      await _initialize();
       final android = _plugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -60,6 +76,17 @@ class ScheduleChangeNotificationService {
     } catch (error) {
       debugPrint('Could not show schedule change notification: $error');
     }
+  }
+
+  Future<void> _initialize() async {
+    if (_initialized) return;
+    await _plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(),
+      ),
+    );
+    _initialized = true;
   }
 
   (String, String) _senderIdentity(String sender) {

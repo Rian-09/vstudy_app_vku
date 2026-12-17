@@ -157,14 +157,16 @@ class _UserQuizLibraryScreenState extends State<UserQuizLibraryScreen> {
             child: FutureBuilder<List<UserQuizRecord>>(
               future: _records,
               builder: (context, snapshot) {
-                if (snapshot.hasError)
+                if (snapshot.hasError) {
                   return Center(
                     child: Text(
                       'Không tải được thư viện đề: ${snapshot.error}',
                     ),
                   );
-                if (!snapshot.hasData)
+                }
+                if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
+                }
                 final allItems = snapshot.data!;
                 final items = allItems
                     .where((item) {
@@ -179,7 +181,7 @@ class _UserQuizLibraryScreenState extends State<UserQuizLibraryScreen> {
                       return matchesFilter && matchesQuery;
                     })
                     .toList(growable: false);
-                if (items.isEmpty)
+                if (items.isEmpty) {
                   return Center(
                     child: Text(
                       allItems.isEmpty && _page == 0
@@ -187,6 +189,7 @@ class _UserQuizLibraryScreenState extends State<UserQuizLibraryScreen> {
                           : 'Không tìm thấy đề phù hợp.',
                     ),
                   );
+                }
                 return Column(
                   children: [
                     Expanded(
@@ -265,14 +268,17 @@ class _UserQuizLibraryScreenState extends State<UserQuizLibraryScreen> {
                 PopupMenuButton<String>(
                   padding: EdgeInsets.zero,
                   onSelected: (value) {
-                    if (value == 'submit')
+                    if (value == 'submit') {
                       _act(() => QuizService.instance.submitUserQuiz(item.id));
-                    if (value == 'withdraw')
+                    }
+                    if (value == 'withdraw') {
                       _act(
                         () => QuizService.instance.withdrawUserQuiz(item.id),
                       );
-                    if (value == 'delete')
+                    }
+                    if (value == 'delete') {
                       _act(() => QuizService.instance.deleteUserQuiz(item.id));
+                    }
                   },
                   itemBuilder: (context) => [
                     if (item.reviewStatus == UserQuizReviewStatus.private ||

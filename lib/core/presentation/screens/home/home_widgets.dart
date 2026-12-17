@@ -273,7 +273,7 @@ class QuickAccessList extends StatelessWidget {
           )
         else
           SizedBox(
-            height: 143,
+            height: 183,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -309,7 +309,7 @@ class QuickAccessCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: SizedBox(
           width: 242,
-          height: 137,
+          height: 175,
           child: Stack(
             children: [
               Positioned(
@@ -317,7 +317,7 @@ class QuickAccessCard extends StatelessWidget {
                 top: 12,
                 child: Container(
                   width: item.category == 'Tài liệu' ? 66 : 52,
-                  height: 50,
+                  height: 38,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: item.categoryColor,
@@ -372,11 +372,11 @@ class QuickAccessCard extends StatelessWidget {
                 ),
               Positioned(
                 left: 16,
-                top: 72,
+                top: 101,
                 right: 12,
                 child: Text(
                   item.title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: 'Inter',
@@ -390,7 +390,7 @@ class QuickAccessCard extends StatelessWidget {
               if (item.detail.isNotEmpty)
                 Positioned(
                   left: 17,
-                  top: 96,
+                  top: 138,
                   right: 12,
                   child: Text(
                     item.detail,

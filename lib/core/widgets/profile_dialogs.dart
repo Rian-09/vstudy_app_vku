@@ -28,11 +28,11 @@ class ConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 32),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28),
       backgroundColor: Colors.transparent,
       child: Container(
-        width: 313,
-        padding: const EdgeInsets.fromLTRB(20, 42, 20, 27),
+        constraints: const BoxConstraints(maxWidth: 360),
+        padding: const EdgeInsets.fromLTRB(20, 30, 20, 22),
         decoration: BoxDecoration(
           color: Colors.white,
           border: Border.all(color: const Color(0x33000000)),
@@ -46,8 +46,8 @@ class ConfirmDialog extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontFamily: 'Inter',
-                fontSize: 26,
-                height: 32 / 26,
+                fontSize: 24,
+                height: 30 / 24,
                 fontWeight: FontWeight.w700,
                 color: AuthColors.navy,
               ),
@@ -58,8 +58,8 @@ class ConfirmDialog extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontFamily: 'Inter',
-                fontSize: 18,
-                height: 24 / 18,
+                fontSize: 16,
+                height: 22 / 16,
                 color: Color(0xFFC9A227),
               ),
             ),
@@ -79,15 +79,15 @@ class ConfirmDialog extends StatelessWidget {
                         ),
                         textStyle: const TextStyle(
                           fontFamily: 'Inter',
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      child: Text(cancelLabel),
+                      child: Text(cancelLabel, maxLines: 1, softWrap: false),
                     ),
                   ),
                 ),
-                const SizedBox(width: 28),
+                const SizedBox(width: 12),
                 Expanded(
                   child: SizedBox(
                     height: 46,

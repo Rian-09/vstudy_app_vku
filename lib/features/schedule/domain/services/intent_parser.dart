@@ -1,9 +1,24 @@
 enum VoiceQuestionType { schedule, deadline, both, unknown }
 
+enum VoiceIntentAction {
+  ask,
+  openDocuments,
+  openDocument,
+  openQuizzes,
+  openQuiz,
+}
+
 class ParsedVoiceIntent {
-  const ParsedVoiceIntent({required this.type, required this.date});
+  const ParsedVoiceIntent({
+    required this.type,
+    required this.date,
+    this.action = VoiceIntentAction.ask,
+    this.target = '',
+  });
   final VoiceQuestionType type;
   final DateTime? date;
+  final VoiceIntentAction action;
+  final String target;
 }
 
 class IntentParser {
@@ -11,6 +26,70 @@ class IntentParser {
 
   ParsedVoiceIntent parse(String input, {DateTime? now}) {
     final text = normalizeVietnamese(input);
+    final openVerb = RegExp(r'\b(mo|doc|xem|bat|lam|choi|luyen)\b')
+        .hasMatch(text);
+    final asksDocument = RegExp(
+      r'\b(slide|tai lieu|bai giang|giao trinh|thu vien)\b',
+    ).hasMatch(text);
+    final asksQuiz = RegExp(
+      r'\b(quiz|bai quiz|bai trac nghiem|de thi|luyen tap|luyen)\b',
+    )
+        .hasMatch(text);
+    if (openVerb && asksDocument) {
+      if (RegExp(r'\bthu vien\b').hasMatch(text)) {
+        return const ParsedVoiceIntent(
+          type: VoiceQuestionType.unknown,
+          date: null,
+          action: VoiceIntentAction.openDocuments,
+        );
+      }
+      final target = text
+          .replaceFirst(RegExp(r'\b(mo|doc|xem)\b'), '')
+          .replaceFirst(
+            RegExp(r'\b(slide|tai lieu|bai giang|giao trinh|thu vien)\b'),
+            '',
+          )
+          .replaceAll(
+            RegExp(
+              r'\b(thu vien|mon|lop|nao|bat ky|giup|cho toi|cho minh|len|nhe|di)\b',
+            ),
+            '',
+          )
+          .trim();
+      return ParsedVoiceIntent(
+        type: VoiceQuestionType.unknown,
+        date: null,
+        action: target.isEmpty
+            ? VoiceIntentAction.openDocuments
+            : VoiceIntentAction.openDocument,
+        target: target,
+      );
+    }
+    if (openVerb && asksQuiz) {
+      final target = text
+          .replaceFirst(RegExp(r'\b(mo|xem|bat|lam|choi)\b'), '')
+          .replaceFirst(
+            RegExp(
+              r'\b(bai trac nghiem|bai quiz|bai luyen tap|bai luyen|luyen tap|luyen|de thi|quiz)\b',
+            ),
+            '',
+          )
+          .replaceAll(
+            RegExp(
+              r'\b(mon|lop|nao|bat ky|ten|giup|cho toi|cho minh|len|nhe|di)\b',
+            ),
+            '',
+          )
+          .trim();
+      return ParsedVoiceIntent(
+        type: VoiceQuestionType.unknown,
+        date: null,
+        action: target.isEmpty
+            ? VoiceIntentAction.openQuizzes
+            : VoiceIntentAction.openQuiz,
+        target: target,
+      );
+    }
     final date = _date(text, now ?? DateTime.now());
     final asksSchedule = RegExp(r'lich|tiet|hoc|buoi').hasMatch(text);
     final asksDeadline = RegExp(r'deadline|han|nop|bai tap|bai kiem tra')

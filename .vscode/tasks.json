@@ -1,17 +1,32 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "Flutter: Build APK (release)",
-      "type": "process",
-      "command": "flutter",
-      "args": [
-        "build",
-        "apk",
-        "--release",
-        "--dart-define-from-file=.vscode/supabase.json"
-      ],
-      "problemMatcher": []
-    }
-  ]
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Flutter: Build APK (release)",
+			"type": "process",
+			"command": "flutter",
+			"args": [
+				"build",
+				"apk",
+				"--release",
+				"--dart-define-from-file=.vscode/supabase.json"
+			],
+			"problemMatcher": []
+		},
+		{
+			"label": "Android Emulator (Small_Phone on E:)",
+			"type": "process",
+			"command": "C:\\Users\\kieu dung\\AppData\\Local\\Android\\Sdk\\emulator\\emulator.exe",
+			"args": ["-avd", "Small_Phone", "-datadir", "E:\\vstudy_app_vku-main\\.test_tmp\\Small_Phone_data", "-no-snapshot-load", "-gpu", "swiftshader_indirect"],
+			"options": {
+				"env": {
+					"ANDROID_AVD_HOME": "E:\\vstudy_app_vku-main\\.test_tmp\\avd-home",
+					"TEMP": "E:\\vstudy_app_vku-main\\.test_tmp",
+					"TMP": "E:\\vstudy_app_vku-main\\.test_tmp"
+				}
+			},
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
 }

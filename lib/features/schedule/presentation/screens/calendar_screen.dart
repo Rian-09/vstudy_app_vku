@@ -791,7 +791,7 @@ class _CalendarTop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 112,
+      height: 132,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -814,68 +814,28 @@ class _CalendarTop extends StatelessWidget {
                     color: _calendarNavy,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Thời gian biểu',
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 17,
-                          height: 22 / 17,
-                          fontWeight: FontWeight.w700,
-                          color: _calendarNavy,
-                        ),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        if (onScheduleChanges != null) ...[
-                          IconButton(
-                            onPressed: onScheduleChanges,
-                            tooltip: 'Thay đổi lịch học từ email',
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: _calendarNavy,
-                              minimumSize: const Size(36, 36),
-                              maximumSize: const Size(36, 36),
-                              padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: Badge(
-                              isLabelVisible: pendingChangesCount > 0,
-                              label: Text('$pendingChangesCount'),
-                              child: const Icon(
-                                Icons.mark_email_unread_outlined,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                        ],
-                        if (onVoice != null) ...[
-                          IconButton(
-                            onPressed: onVoice,
-                            tooltip: 'Tạo lịch bằng giọng nói',
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: _calendarNavy,
-                              minimumSize: const Size(36, 36),
-                              maximumSize: const Size(36, 36),
-                              padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(Icons.mic_none, size: 20),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
+                const SizedBox(height: 3),
+                const Text(
+                  'Thời gian biểu',
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 17,
+                    height: 22 / 17,
+                    fontWeight: FontWeight.w700,
+                    color: _calendarNavy,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onScheduleChanges != null) ...[
                         IconButton(
-                          onPressed: onScan,
-                          tooltip: 'Quét thời khóa biểu',
+                          onPressed: onScheduleChanges,
+                          tooltip: 'Thay đổi lịch học từ email',
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: _calendarNavy,
@@ -884,38 +844,72 @@ class _CalendarTop extends StatelessWidget {
                             padding: EdgeInsets.zero,
                             visualDensity: VisualDensity.compact,
                           ),
-                          icon: const Icon(
-                            Icons.document_scanner_outlined,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        SizedBox(
-                          height: 36,
-                          child: FilledButton.icon(
-                            onPressed: onAdd,
-                            icon: const Icon(Icons.add, size: 20),
-                            label: const Text('Thêm'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _calendarNavy,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 13,
-                              ),
-                              shape: const StadiumBorder(),
-                              textStyle: const TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          icon: Badge(
+                            isLabelVisible: pendingChangesCount > 0,
+                            label: Text('$pendingChangesCount'),
+                            child: const Icon(
+                              Icons.mark_email_unread_outlined,
+                              size: 20,
                             ),
                           ),
                         ),
+                        const SizedBox(width: 5),
                       ],
-                    ),
-                  ],
+                      if (onVoice != null) ...[
+                        IconButton(
+                          onPressed: onVoice,
+                          tooltip: 'Tạo lịch bằng giọng nói',
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: _calendarNavy,
+                            minimumSize: const Size(36, 36),
+                            maximumSize: const Size(36, 36),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.mic_none, size: 20),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      IconButton(
+                        onPressed: onScan,
+                        tooltip: 'Quét thời khóa biểu',
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: _calendarNavy,
+                          minimumSize: const Size(36, 36),
+                          maximumSize: const Size(36, 36),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(
+                          Icons.document_scanner_outlined,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        height: 36,
+                        child: FilledButton.icon(
+                          onPressed: onAdd,
+                          icon: const Icon(Icons.add, size: 20),
+                          label: const Text('Thêm'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _calendarNavy,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 13),
+                            shape: const StadiumBorder(),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 9),
               ],
             ),
           ),

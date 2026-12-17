@@ -136,7 +136,7 @@ class AiRemoteDataSource {
         'goal': goal,
         if (examDate != null)
           'exam_date': examDate.toIso8601String().split('T').first,
-        if (examTime != null) 'exam_time': examTime,
+        'exam_time': ?examTime,
         'timezone_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
       },
     );

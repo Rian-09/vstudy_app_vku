@@ -74,9 +74,19 @@ final googleCalendarSyncServiceProvider = Provider(
   (ref) => GoogleCalendarSyncService(
     google: ref.watch(googleGmailDataSourceProvider),
     schedules: ref.watch(scheduleRepositoryProvider),
+    overrides: ref.watch(scheduleOccurrenceOverrideRepositoryProvider),
     client: Supabase.instance.client,
   ),
 );
+
+/// Pushes accepted schedule edits to V-STUDY Calendar when consent already
+/// exists. It deliberately never opens an authentication prompt in the background.
+Future<bool> syncGoogleCalendarIfConnected(WidgetRef ref) async {
+  final google = ref.read(googleGmailDataSourceProvider);
+  if (!await google.restoreConnection()) return false;
+  await ref.read(googleCalendarSyncServiceProvider).sync();
+  return true;
+}
 
 Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
   final user = ref.read(currentUserProvider);
@@ -116,6 +126,11 @@ Future<List<Map<String, Object?>>> scanScheduleMails(WidgetRef ref) async {
   if (notifications.any((item) => item['auto_applied'] == true)) {
     ref.invalidate(scheduleOccurrenceOverridesProvider);
     ref.invalidate(scheduleControllerProvider);
+    try {
+      await syncGoogleCalendarIfConnected(ref);
+    } catch (_) {
+      // App schedule changes are already saved; retry calendar sync next time.
+    }
   }
   await ScheduleChangeNotificationService.instance.showDetected(notifications);
   ref.invalidate(pendingScheduleChangesProvider(user.id));
@@ -150,7 +165,11 @@ Future<void> maybeAutoScanScheduleMails(WidgetRef ref) async {
     if (!restored) return;
     await scanScheduleMails(ref);
   } catch (_) {
-    // Automatic sync must never interrupt app startup or foreground use.
+    // Keep startup usable, but make a failed automatic sync visible so users
+    // do not mistake a silent failure for a successful mail scan.
+    await ScheduleChangeNotificationService.instance.showSyncProblem(
+      'Mở mục Thay đổi lịch học để kiểm tra quyền Google, kết nối mạng và thử lại.',
+    );
   } finally {
     _automaticMailScanRunning = false;
   }

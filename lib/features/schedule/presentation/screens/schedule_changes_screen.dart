@@ -107,6 +107,11 @@ class _ScheduleChangesScreenState extends ConsumerState<ScheduleChangesScreen> {
       await ref
           .read(scheduleChangeRepositoryProvider)
           .setStatus(change.id, ScheduleChangeStatus.confirmed);
+      try {
+        await syncGoogleCalendarIfConnected(ref);
+      } catch (_) {
+        // Keep the accepted app change even when Google Calendar is offline.
+      }
       if (!mounted) return;
       final userId = ref.read(currentUserProvider)?.id;
       if (userId != null) {

@@ -499,150 +499,67 @@ class DocListTile extends StatelessWidget {
           child: Stack(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(9, 15, 9, 8),
+                padding: const EdgeInsets.fromLTRB(10, 7, 8, 4),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        _TypeBadge(label: document.type, isExam: isExam),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            document.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 10,
-                              height: 13 / 10,
-                              fontWeight: FontWeight.w700,
-                              color: AuthColors.text,
-                            ),
-                          ),
-                        ),
-                        if (document.isDownloaded)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 4),
-                            child: Tooltip(
-                              message: 'Đã lưu offline',
-                              child: Icon(
-                                Icons.offline_pin_outlined,
-                                size: 17,
-                                color: Color(0xFF15803D),
-                              ),
-                            ),
-                          ),
-                        IconButton(
-                          onPressed: onToggleSaved,
-                          tooltip: document.isSaved
-                              ? 'Bỏ lưu tài liệu'
-                              : 'Lưu tài liệu',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 28,
-                            height: 28,
-                          ),
-                          icon: SvgPicture.asset(
-                            '${_docAsset}bookmark.svg',
-                            width: 12,
-                            height: 14,
-                            colorFilter: document.isSaved
-                                ? const ColorFilter.mode(_gold, BlendMode.srcIn)
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '${_pageCountLabel(document)}    ${document.downloads} lượt tải    ${document.size}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 8,
-                          color: AuthColors.muted,
-                        ),
-                      ),
-                    ),
-                    if (document.progress > 0 && document.progress < 1) ...[
-                      const SizedBox(height: 6),
-                      Row(
+                    SizedBox(
+                      height: 28,
+                      child: Row(
                         children: [
+                          _TypeBadge(label: document.type, isExam: isExam),
+                          const SizedBox(width: 8),
                           Expanded(
-                            child: LinearProgressIndicator(
-                              value: document.progress,
-                              minHeight: 4,
-                              borderRadius: BorderRadius.circular(6),
-                              color: _gold,
-                              backgroundColor: const Color(0xFFE6E1D7),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  document.category == DocumentCategory.exam
+                                      ? 'Đề cương chi tiết'
+                                      : 'Bài giảng',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 9, color: _gold, fontWeight: FontWeight.w700),
+                                ),
+                                if (document.author != 'V-Study')
+                                  Text('GV: ${document.author}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Color(0xFF087443), fontWeight: FontWeight.w700)),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 7),
-                          Text(
-                            'Đang đọc dở · ${(document.progress * 100).round()}%',
-                            style: const TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 8,
-                              color: AuthColors.grayBlue,
+                          if (document.isDownloaded)
+                            const Tooltip(message: 'Đã lưu offline', child: Icon(Icons.offline_pin_outlined, size: 16, color: Color(0xFF15803D))),
+                          const SizedBox(width: 4),
+                          Material(
+                            color: const Color(0xFFC8CFDF).withValues(alpha: .4),
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: onToggleSaved,
+                              child: SizedBox(width: 28, height: 28, child: Center(child: SvgPicture.asset('${_docAsset}bookmark.svg', width: 12, height: 14, colorFilter: document.isSaved ? const ColorFilter.mode(_gold, BlendMode.srcIn) : null))),
                             ),
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(document.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Inter', fontSize: 10, height: 13 / 10, fontWeight: FontWeight.w700, color: AuthColors.text)),
+                    const SizedBox(height: 4),
+                    Text('${_pageCountLabel(document)}    ${document.downloads} lượt tải    ${document.size}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Inter', fontSize: 8, color: AuthColors.muted)),
+                    if (document.progress > 0 && document.progress < 1) ...[
+                      const SizedBox(height: 5),
+                      Row(children: [Expanded(child: LinearProgressIndicator(value: document.progress, minHeight: 4, borderRadius: BorderRadius.circular(6), color: _gold, backgroundColor: const Color(0xFFE6E1D7))), const SizedBox(width: 7), Text('Đang đọc dở · ${(document.progress * 100).round()}%', style: const TextStyle(fontSize: 8, color: AuthColors.grayBlue))]),
                     ],
-                    if (!document.isAvailable ||
-                        document.syncStatus != DocumentSyncStatus.synced)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          !document.isAvailable
-                              ? 'Không còn khả dụng'
-                              : document.syncStatus ==
-                                    DocumentSyncStatus.pending
-                              ? 'Đang chờ đồng bộ'
-                              : 'Lưu thất bại: ${document.syncError ?? 'hãy thử lại'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 8,
-                            color:
-                                !document.isAvailable ||
-                                    document.syncStatus ==
-                                        DocumentSyncStatus.failed
-                                ? Colors.redAccent
-                                : const Color(0xFF9A6700),
-                          ),
-                        ),
-                      ),
                     const Spacer(),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${document.updatedAt}   4.9 ★',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 8,
-                              color: AuthColors.grayBlue,
-                            ),
-                          ),
-                        ),
-                        _SmallActionButton(
-                          label: 'Xem ngay',
-                          onPressed: document.isAvailable ? onOpen : () {},
-                          filled: false,
-                        ),
+                    const Divider(height: 1, thickness: 1, color: Color(0xFFF3DFC1)),
+                    SizedBox(
+                      height: 28,
+                      child: Row(children: [
+                        Expanded(child: Text('${document.updatedAt}   4.9 ★', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Inter', fontSize: 8, color: AuthColors.grayBlue))),
+                        _SmallActionButton(label: 'Xem ngay', onPressed: document.isAvailable ? onOpen : () {}, filled: false),
                         const SizedBox(width: 6),
-                        _SmallActionButton(
-                          label: 'Tải',
-                          onPressed: document.isAvailable ? onDownload : () {},
-                          filled: true,
-                        ),
-                      ],
+                        _SmallActionButton(label: 'Tải', onPressed: document.isAvailable ? onDownload : () {}, filled: true),
+                      ]),
                     ),
                   ],
                 ),

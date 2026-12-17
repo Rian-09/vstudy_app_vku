@@ -107,7 +107,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             child: AnimatedBuilder(
               animation: repository,
               builder: (context, _) {
-                final documents = repository.savedOrDownloaded;
+                final documents = <StudyDocument>{
+                  ...repository.savedOrDownloaded,
+                  ...repository.continueReadingDocuments,
+                }.toList(growable: false);
                 final subjects = _subjects(documents);
                 final filteredDocuments = _filteredDocuments(documents);
                 return Column(
@@ -116,14 +119,50 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     _LibraryHeader(
                       onBack: () => Navigator.of(context).maybePop(),
                     ),
-                    const SizedBox(height: 11),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Text('Thư mục:', style: TextStyle(fontSize: 10, color: Color(0xFF786149))),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: SizedBox(
+                            height: 34,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              children: [
+                                _LibraryFilterChip(
+                                  key: const Key('library_filter_all'),
+                                  label: 'Tất cả',
+                                  selected: _selectedLibraryFilter == 0,
+                                  onTap: () => setState(() => _selectedLibraryFilter = 0),
+                                ),
+                                const SizedBox(width: 6),
+                                _LibraryFilterChip(
+                                  key: const Key('library_filter_favorites'),
+                                  label: 'Yêu thích',
+                                  selected: _selectedLibraryFilter == 1,
+                                  onTap: () => _selectLibraryFilter(1),
+                                ),
+                                const SizedBox(width: 6),
+                                _LibraryFilterChip(
+                                  key: const Key('library_filter_downloads'),
+                                  label: 'Đã tải',
+                                  selected: _selectedLibraryFilter == 2,
+                                  onTap: () => _selectLibraryFilter(2),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     DocSearchBar(
                       key: const Key('library_search'),
                       controller: _searchController,
-                      onChanged: (value) =>
-                          setState(() => _query = value.trim()),
+                      onChanged: (value) => setState(() => _query = value.trim()),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
@@ -168,23 +207,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       ),
                     ),
                     const SizedBox(height: 7),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        _LibraryFilterChip(
-                          key: const Key('library_filter_favorites'),
-                          label: 'Yêu thích',
-                          selected: _selectedLibraryFilter == 1,
-                          onTap: () => _selectLibraryFilter(1),
-                        ),
-                        _LibraryFilterChip(
-                          key: const Key('library_filter_downloads'),
-                          label: 'Đã tải',
-                          selected: _selectedLibraryFilter == 2,
-                          onTap: () => _selectLibraryFilter(2),
-                        ),
-                      ],
-                    ),
                     if (repository.loadError != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -232,28 +254,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    DocListTile(
+                                    _LibraryDocumentCard(
                                       document: document,
                                       onOpen: () => _openDocument(document),
                                       onDownload: () => _openDocument(document),
                                       onToggleSaved: () =>
                                           repository.toggleSaved(document.id),
                                     ),
-                                    if (document.progress > 0) ...[
-                                      const SizedBox(height: 3),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                        ),
-                                        child: Text(
-                                          'Đã đọc ${(document.progress * 100).round()}%',
-                                          style: const TextStyle(
-                                            fontSize: 9,
-                                            color: AuthColors.grayBlue,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
                                   ],
                                 );
                               },
@@ -311,7 +318,7 @@ class _LibraryHeader extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                'Thư viện tài liệu',
+                'Thư viện đã lưu',
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 14,
@@ -331,6 +338,62 @@ class _LibraryHeader extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LibraryDocumentCard extends StatelessWidget {
+  const _LibraryDocumentCard({required this.document, required this.onOpen, required this.onDownload, required this.onToggleSaved});
+  final StudyDocument document;
+  final VoidCallback onOpen;
+  final VoidCallback onDownload;
+  final VoidCallback onToggleSaved;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = (document.progress * 100).round();
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: document.isAvailable ? onOpen : null,
+        borderRadius: BorderRadius.circular(18),
+        child: SizedBox(
+          height: 112,
+          child: Column(children: [
+            Expanded(child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 11, 10, 8),
+              child: Row(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.asset(document.thumbnail, width: 92, height: 62, fit: BoxFit.cover),
+                ),
+                const SizedBox(width: 9),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Text(document.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, height: 1.2, fontWeight: FontWeight.w700, color: _libraryNavy)),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    Expanded(child: Text('${document.pages} trang • ${document.size}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 8, color: AuthColors.grayBlue))),
+                    if (document.progress > 0) Text('Đang đọc dở tr.$percent', style: const TextStyle(fontSize: 8, color: Color(0xFFD97706), fontWeight: FontWeight.w600)),
+                  ]),
+                ])),
+                IconButton(onPressed: onToggleSaved, tooltip: document.isSaved ? 'Bỏ yêu thích' : 'Thêm yêu thích', icon: Icon(document.isSaved ? Icons.bookmark : Icons.bookmark_border, size: 18, color: _libraryGold)),
+              ]),
+            )),
+            Container(height: 1, color: const Color(0xFFF3DFC1)),
+            SizedBox(height: 30, child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(children: [
+                Expanded(child: LinearProgressIndicator(value: document.progress, minHeight: 5, borderRadius: BorderRadius.circular(8), color: _libraryGold, backgroundColor: const Color(0xFFB8B8B8))),
+                const SizedBox(width: 5),
+                Text('$percent%', style: const TextStyle(fontSize: 8, color: Color(0xFF94A3B8))),
+                const Spacer(),
+                SizedBox(height: 24, child: FilledButton(onPressed: document.isAvailable ? onDownload : null, style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF5A623), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 13), minimumSize: Size.zero), child: Text(document.progress > 0 ? 'Đọc tiếp' : 'Xem ngay', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)))),
+              ]),
+            )),
+          ]),
+        ),
       ),
     );
   }

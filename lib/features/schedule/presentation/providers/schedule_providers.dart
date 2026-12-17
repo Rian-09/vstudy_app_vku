@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +16,9 @@ import '../../data/datasources/ai_timetable_scanner.dart';
 import '../../data/datasources/schedule_datasource.dart';
 import '../../data/datasources/reminder_service.dart';
 import '../../data/datasources/widget_updater.dart';
+import '../../data/datasources/google_gmail_data_source.dart';
+import '../../data/repositories/google_calendar_sync_service.dart';
+import '../../data/repositories/shared_preferences_schedule_occurrence_override_repository.dart';
 import '../../data/models/calendar_event.dart';
 import '../../data/datasources/offline_schedule_datasource.dart';
 import '../../data/local/schedule_database.dart';
@@ -198,6 +203,18 @@ final scheduleControllerProvider =
         widgetUpdater: const WidgetUpdater(),
         updateStatus: ref.watch(updateScheduleStatusUseCaseProvider),
         filterEvents: ref.watch(filterScheduleEventsUseCaseProvider),
+        syncCalendar: () async {
+          final google = GoogleGmailDataSource();
+          if (!await google.restoreConnection()) return;
+          await GoogleCalendarSyncService(
+            google: google,
+            schedules: ref.read(scheduleRepositoryProvider),
+            overrides: SharedPreferencesScheduleOccurrenceOverrideRepository(
+              ref.read(currentUserProvider)?.id ?? 'guest',
+            ),
+            client: Supabase.instance.client,
+          ).sync();
+        },
       );
       controller.load();
       return controller;
@@ -214,6 +231,7 @@ class ScheduleController
     required this._widgetUpdater,
     required this._updateStatus,
     required this._filterEvents,
+    required this._syncCalendar,
   }) : super(const AsyncLoading());
 
   final GetScheduleEventsUseCase _getEvents;
@@ -224,6 +242,7 @@ class ScheduleController
   final WidgetUpdater _widgetUpdater;
   final UpdateScheduleStatusUseCase _updateStatus;
   final FilterScheduleEventsUseCase _filterEvents;
+  final Future<void> Function() _syncCalendar;
 
   Future<void> load() async {
     state = const AsyncLoading();
@@ -248,19 +267,22 @@ class ScheduleController
   }
 
   Future<bool> add(CalendarEvent event) async {
-    final success = await _mutate(() => _addEvent(_toEntity(event)));
+    final success = await _mutate(() => _addEvent(_toEntity(event).copyWith(updatedAt: DateTime.now().toUtc())));
+    if (success) unawaited(_syncCalendar().catchError((_) {}));
     if (success) await _reminderService.scheduleFor(_toEntity(event));
     return success;
   }
 
   Future<bool> update(CalendarEvent event) async {
-    final success = await _mutate(() => _updateEvent(_toEntity(event)));
+    final success = await _mutate(() => _updateEvent(_toEntity(event).copyWith(updatedAt: DateTime.now().toUtc())));
+    if (success) unawaited(_syncCalendar().catchError((_) {}));
     if (success) await _reminderService.scheduleFor(_toEntity(event));
     return success;
   }
 
   Future<bool> delete(String id) async {
     final success = await _mutate(() => _deleteEvent(id));
+    if (success) unawaited(_syncCalendar().catchError((_) {}));
     if (success) await _reminderService.cancelFor(id);
     return success;
   }
@@ -271,6 +293,7 @@ class ScheduleController
       final events = await _getEvents();
       state = AsyncData(_sortedModels(events));
       await _widgetUpdater.update(events);
+      unawaited(_syncCalendar().catchError((_) {}));
       return true;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);

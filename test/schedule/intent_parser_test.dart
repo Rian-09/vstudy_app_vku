@@ -46,4 +46,47 @@ void main() {
       VoiceQuestionType.deadline,
     );
   });
+
+  test('recognizes requests to open slides and documents', () {
+    final cases = <(String, VoiceIntentAction, String)>[
+      (
+        'Mở slide Lịch sử tư tưởng',
+        VoiceIntentAction.openDocument,
+        'lich su tu tuong',
+      ),
+      ('Đọc slide môn Triết học', VoiceIntentAction.openDocument, 'triet hoc'),
+      (
+        'Xem tài liệu Lập trình web',
+        VoiceIntentAction.openDocument,
+        'lap trinh web',
+      ),
+      (
+        'Mở bài giảng Cơ sở dữ liệu',
+        VoiceIntentAction.openDocument,
+        'co so du lieu',
+      ),
+      ('Mở thư viện tài liệu', VoiceIntentAction.openDocuments, ''),
+    ];
+    for (final (phrase, action, target) in cases) {
+      final result = parser.parse(phrase, now: now);
+      expect(result.action, action, reason: phrase);
+      expect(result.target, target, reason: phrase);
+    }
+  });
+
+  test('recognizes requests to open or start quizzes', () {
+    final cases = <(String, VoiceIntentAction, String)>[
+      ('Mở quiz Triết học', VoiceIntentAction.openQuiz, 'triet hoc'),
+      ('Mở bài luyện tập môn Triết', VoiceIntentAction.openQuiz, 'triet'),
+      ('Cho mình luyện tập Triết học', VoiceIntentAction.openQuiz, 'triet hoc'),
+      ('Làm quiz môn Pháp luật', VoiceIntentAction.openQuiz, 'phap luat'),
+      ('Chơi bài trắc nghiệm Đại số', VoiceIntentAction.openQuiz, 'dai so'),
+      ('Mở quiz bất kỳ', VoiceIntentAction.openQuizzes, ''),
+    ];
+    for (final (phrase, action, target) in cases) {
+      final result = parser.parse(phrase, now: now);
+      expect(result.action, action, reason: phrase);
+      expect(result.target, target, reason: phrase);
+    }
+  });
 }

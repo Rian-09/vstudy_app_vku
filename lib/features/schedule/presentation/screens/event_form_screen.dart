@@ -357,10 +357,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         await reminderService.setNotificationConsent(false);
         notificationsAllowed = false;
       }
-    } else if (notificationsAllowed == null) {
-      // No reminder is requested, so defer the first-time question.
-      notificationsAllowed = true;
-    }
+    } else notificationsAllowed ??= true;
     if (notificationsAllowed == true && _reminder != 'Không nhắc trước') {
       await reminderService.ensureExactAlarmPermission();
     }

@@ -227,8 +227,9 @@ class _AiRoadmapScreenState extends ConsumerState<AiRoadmapScreen> {
         setState(() {
           _roadmapHistory = history;
           final id = widget.initialRoadmapId;
-          if (id != null)
+          if (id != null) {
             _roadmap = history.where((item) => item.id == id).firstOrNull;
+          }
         });
       }
     } catch (_) {

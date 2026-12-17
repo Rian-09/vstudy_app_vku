@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_application_1/core/presentation/app_route_observer.dart';
 import 'package:flutter_application_1/core/theme/auth_theme.dart';
@@ -10,8 +11,12 @@ import 'package:flutter_application_1/features/ai_planner/presentation/widgets/a
 import 'package:flutter_application_1/features/documents/data/models/document.dart';
 import 'package:flutter_application_1/features/progress/data/datasources/study_activity_sync_service.dart';
 import 'package:flutter_application_1/features/progress/data/models/active_interval_clock.dart';
+import 'package:flutter_application_1/features/schedule/domain/services/intent_parser.dart';
+import 'package:flutter_application_1/features/schedule/domain/services/answer_composer.dart';
+import 'package:flutter_application_1/features/schedule/presentation/providers/schedule_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AiChatScreen extends ConsumerStatefulWidget {
@@ -36,14 +41,91 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
   Timer? _activeIntervalTimer;
   Future<void> _activityWriteQueue = Future<void>.value();
   ModalRoute<dynamic>? _subscribedRoute;
+  String get _offlineHistoryKey =>
+      'ai_planner.offline_chat.${Supabase.instance.client.auth.currentUser?.id ?? 'guest'}';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _restoreOfflineHistory(),
+    );
     if (widget.initialChatId case final chatId?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openChat(chatId));
     }
+  }
+
+  Future<void> _restoreOfflineHistory() async {
+    if (widget.initialChatId != null) return;
+    final preferences = await SharedPreferences.getInstance();
+    final raw = preferences.getString(_offlineHistoryKey);
+    if (!mounted || raw == null) return;
+    try {
+      final rows = (jsonDecode(raw) as List).cast<Map>();
+      final cached = rows
+          .map(
+            (row) => AiChatMessage(
+              text: row['text'] as String,
+              fromUser: row['fromUser'] as bool,
+              createdAt: DateTime.tryParse(row['createdAt'] as String? ?? ''),
+            ),
+          )
+          .toList(growable: false);
+      setState(
+        () => _messages
+          ..clear()
+          ..addAll(cached),
+      );
+      _scrollToBottom(animate: false);
+    } catch (_) {
+      await preferences.remove(_offlineHistoryKey);
+    }
+  }
+
+  Future<void> _saveOfflineHistory() async {
+    final preferences = await SharedPreferences.getInstance();
+    final recent = _messages.length > 40
+        ? _messages.sublist(_messages.length - 40)
+        : _messages;
+    await preferences.setString(
+      _offlineHistoryKey,
+      jsonEncode(
+        recent
+            .map(
+              (message) => {
+                'text': message.text,
+                'fromUser': message.fromUser,
+                'createdAt': message.createdAt?.toIso8601String(),
+              },
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  Future<String?> _offlineAnswer(String question) async {
+    final normalized = normalizeVietnamese(question);
+    for (var index = _messages.length - 2; index >= 0; index--) {
+      final asked = _messages[index];
+      final answered = _messages[index + 1];
+      if (asked.fromUser &&
+          !answered.fromUser &&
+          normalizeVietnamese(asked.text) == normalized) {
+        return 'Mình tìm thấy câu trả lời đã lưu trên máy:\n${answered.text}';
+      }
+    }
+    final intent = const IntentParser().parse(question);
+    if (intent.type == VoiceQuestionType.unknown || intent.date == null) {
+      return null;
+    }
+    final events = await ref.read(scheduleRepositoryProvider).getEvents();
+    final answer = const AnswerComposer().compose(
+      type: intent.type,
+      date: intent.date!,
+      events: events,
+    );
+    return '$answer\n\n(Mình trả lời từ lịch đã lưu trên máy.)';
   }
 
   Future<void> _openChat(String chatId) async {
@@ -205,19 +287,42 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
       },
     );
     if (!mounted) return;
+    final requestFailed = result.match((_) => true, (_) => false);
+    if (requestFailed) {
+      final localAnswer = await _offlineAnswer(text);
+      if (!mounted) return;
+      if (localAnswer != null) {
+        setState(() {
+          _messages.add(
+            AiChatMessage(
+              text: localAnswer,
+              fromUser: false,
+              sourceDocumentId: _documentId,
+              createdAt: DateTime.now(),
+            ),
+          );
+          _typing = false;
+        });
+        await _saveOfflineHistory();
+        _scrollToBottom();
+        return;
+      }
+    }
     result.match(
       (failure) => setState(() {
         if (assistantMessageIndex < 0) {
           _messages.add(
             AiChatMessage(
-              text: 'Mình chưa thể trả lời lúc này: ${failure.message}',
+              text:
+                  'AI trực tuyến hiện không khả dụng: ${failure.message}\n\nKhi offline, mình có thể trả lời câu hỏi về lịch/deadline đã lưu hoặc tìm câu trả lời đã lưu trong cuộc trò chuyện. Yêu cầu tạo nội dung mới cần có mạng.',
               fromUser: false,
             ),
           );
         } else {
           _messages.add(
             AiChatMessage(
-              text: 'Kết nối bị gián đoạn: ${failure.message}',
+              text:
+                  'Kết nối AI bị gián đoạn: ${failure.message}\n\nYêu cầu tạo nội dung mới cần có mạng; câu trả lời đang hiển thị vẫn được lưu cục bộ.',
               fromUser: false,
             ),
           );
@@ -242,6 +347,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen>
         _typing = false;
       }),
     );
+    await _saveOfflineHistory();
     _scrollToBottom();
   }
 

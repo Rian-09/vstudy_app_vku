@@ -1,8 +1,13 @@
+// Keep descriptive public constructor names while retaining private fields.
+// ignore_for_file: prefer_initializing_formals
+
 import 'package:googleapis/calendar/v3.dart' as calendar;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/schedule_event.dart';
 import '../../domain/repositories/schedule_repository.dart';
+import '../../domain/repositories/schedule_change_repository.dart';
+import '../../domain/entities/schedule_occurrence_override.dart';
 import '../datasources/google_gmail_data_source.dart';
 
 /// Synchronizes app events to the dedicated V-STUDY Google calendar.
@@ -10,13 +15,16 @@ class GoogleCalendarSyncService {
   GoogleCalendarSyncService({
     required GoogleGmailDataSource google,
     required ScheduleRepository schedules,
+    required ScheduleOccurrenceOverrideRepository overrides,
     required SupabaseClient client,
   }) : _google = google,
        _schedules = schedules,
+       _overrides = overrides,
        _client = client;
 
   final GoogleGmailDataSource _google;
   final ScheduleRepository _schedules;
+  final ScheduleOccurrenceOverrideRepository _overrides;
   final SupabaseClient _client;
 
   Future<void> sync() async {
@@ -24,7 +32,11 @@ class GoogleCalendarSyncService {
     if (userId == null) throw const AuthException('Vui lòng đăng nhập.');
     final api = _google.calendarApi;
     final calendarId = await _getOrCreateCalendar(api);
-    final events = await _schedules.getEvents();
+    final storedEvents = await _schedules.getEvents();
+    final overrides = await _overrides.getAll();
+    final events = storedEvents
+        .map((event) => _withScheduleOverride(event, overrides))
+        .toList(growable: false);
     final rows = await _client
         .from('calendar_sync_map')
         .select()
@@ -83,6 +95,36 @@ class GoogleCalendarSyncService {
     }
   }
 
+  ScheduleEvent _withScheduleOverride(
+    ScheduleEvent event,
+    List<ScheduleOccurrenceOverride> overrides,
+  ) {
+    final override = overrides
+        .where((value) => value.eventId == event.id)
+        .where((value) => _sameDate(value.occurrenceDate, event.startsAt) ||
+            (event.repeat.toLowerCase().contains('tuần') &&
+                value.occurrenceDate.weekday == event.startsAt.weekday))
+        .toList()
+      ..sort((a, b) => b.occurrenceDate.compareTo(a.occurrenceDate));
+    if (override.isEmpty) return event;
+    final value = override.first;
+    final date = value.movedToDate ?? value.occurrenceDate;
+    final startMinute = value.startMinute ?? event.startsAt.hour * 60 + event.startsAt.minute;
+    final endMinute = value.endMinute ?? event.endsAt.hour * 60 + event.endsAt.minute;
+    return event.copyWith(
+      startsAt: DateTime(date.year, date.month, date.day, startMinute ~/ 60, startMinute % 60),
+      endsAt: DateTime(date.year, date.month, date.day, endMinute ~/ 60, endMinute % 60),
+      location: value.room ?? event.location,
+      status: value.cancelled ? ScheduleEventStatus.cancelled : event.status,
+      // An accepted mail override is a user-approved local change and should
+      // be pushed to Google rather than replaced by the unchanged template.
+      updatedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  bool _sameDate(DateTime first, DateTime second) =>
+      first.year == second.year && first.month == second.month && first.day == second.day;
+
   Future<String> _getOrCreateCalendar(calendar.CalendarApi api) async {
     final calendars = await api.calendarList.list();
     for (final item
@@ -99,7 +141,9 @@ class GoogleCalendarSyncService {
   }
 
   calendar.Event _toGoogle(ScheduleEvent event) => calendar.Event(
-    summary: event.title,
+    summary: event.status == ScheduleEventStatus.cancelled
+        ? 'ĐÃ NGHỈ · ${event.title}'
+        : event.title,
     description: [
       event.subject,
       event.note,
@@ -107,9 +151,7 @@ class GoogleCalendarSyncService {
     location: event.location,
     start: calendar.EventDateTime(dateTime: event.startsAt.toUtc()),
     end: calendar.EventDateTime(dateTime: event.endsAt.toUtc()),
-    status: event.status == ScheduleEventStatus.cancelled
-        ? 'cancelled'
-        : 'confirmed',
+    status: 'confirmed',
     extendedProperties: calendar.EventExtendedProperties(
       private: {'vstudyEventId': event.id},
     ),

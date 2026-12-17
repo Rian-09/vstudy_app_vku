@@ -11,6 +11,8 @@ import '../../../features/progress/presentation/screens/stats_menu_screen.dart';
 import '../../../features/quiz/presentation/screens/quiz_home_screen.dart';
 import '../../../features/schedule/presentation/screens/calendar_screen.dart';
 import '../../../features/schedule/presentation/providers/mail_sync_providers.dart';
+import '../../../features/schedule/presentation/screens/voice_assistant_screen.dart';
+import '../../../features/schedule/presentation/widgets/voice_wake_word_listener.dart';
 import '../theme/auth_theme.dart';
 import '../widgets/auth_widgets.dart';
 import '../widgets/offline_banner.dart';
@@ -66,6 +68,13 @@ class _MainShellState extends State<MainShell> {
 
   void _openQuiz() => _selectTab(1);
 
+  Future<void> _openVoiceAssistantForWakeWord() async {
+    await Navigator.of(context).pushNamed<void>(
+      '/voice',
+      arguments: const VoiceAssistantRouteArgs(autoListenForQuestion: true),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -78,28 +87,35 @@ class _MainShellState extends State<MainShell> {
     return ProviderScope(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Column(
-          children: [
-            const _ScheduleMailAutoScanner(),
-            const OfflineBanner(),
-            Expanded(
-              child: _showLibrary
-                  ? const LibraryScreen()
-                  : switch (_selectedIndex) {
-                      0 => const CalendarScreen(),
-                      1 => const QuizNavigationHost(),
-                      2 => HomeScreen(
-                        onSetGoal: _openGoalSettings,
-                        onStartQuiz: _openQuiz,
-                      ),
-                      3 => StatsNavigationHost(
-                        navigatorKey: _statsNavigatorKey,
-                      ),
-                      4 => const DocumentsScreen(),
-                      _ => _PlaceholderTab(title: _tabs[_selectedIndex].label),
-                    },
-            ),
-          ],
+        body: SafeArea(
+          top: true,
+          bottom: false,
+          child: Column(
+            children: [
+              const _ScheduleMailAutoScanner(),
+              VoiceWakeWordListener(onWakeWord: _openVoiceAssistantForWakeWord),
+              const OfflineBanner(),
+              Expanded(
+                child: _showLibrary
+                    ? const LibraryScreen()
+                    : switch (_selectedIndex) {
+                        0 => const CalendarScreen(),
+                        1 => const QuizNavigationHost(),
+                        2 => HomeScreen(
+                          onSetGoal: _openGoalSettings,
+                          onStartQuiz: _openQuiz,
+                        ),
+                        3 => StatsNavigationHost(
+                          navigatorKey: _statsNavigatorKey,
+                        ),
+                        4 => const DocumentsScreen(),
+                        _ => _PlaceholderTab(
+                          title: _tabs[_selectedIndex].label,
+                        ),
+                      },
+              ),
+            ],
+          ),
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         floatingActionButton:
@@ -285,8 +301,8 @@ class MainShellBottomNavigationBar extends StatelessWidget {
                             _items[selectedIndex].iconAsset,
                             width: 26,
                             height: 30,
-                            colorFilter: ColorFilter.mode(
-                              selectedIndex == 2 ? Colors.black : Colors.white,
+                            colorFilter: const ColorFilter.mode(
+                              Colors.white,
                               BlendMode.srcIn,
                             ),
                           ),

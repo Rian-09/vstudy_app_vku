@@ -91,13 +91,13 @@ class EventBlock extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 3 : 15,
-            vertical: compact ? 2 : 8,
+            vertical: compact ? 2 : 5,
           ),
           child: compact
               ? Text(
                   event.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 3,
+                  overflow: TextOverflow.clip,
                   style: const TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 8,
@@ -111,12 +111,12 @@ class EventBlock extends StatelessWidget {
                   children: [
                     Text(
                       event.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                      overflow: TextOverflow.clip,
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 12,
-                        height: 16 / 12,
+                        fontSize: 11,
+                        height: 14 / 11,
                         fontWeight: FontWeight.w700,
                         color: _calendarNavy,
                       ),
@@ -125,12 +125,12 @@ class EventBlock extends StatelessWidget {
                     Text(
                       '${formatCalendarTime(event.startTime)} - ${formatCalendarTime(event.endTime)}'
                       '${event.location.isEmpty ? '' : ' - ${event.location}'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                      overflow: TextOverflow.clip,
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 11,
-                        height: 14 / 11,
+                        fontSize: 10,
+                        height: 12 / 10,
                         color: Colors.black,
                       ),
                     ),
@@ -238,7 +238,7 @@ class DayTimeline extends StatelessWidget {
                           (availableWidth / lanes[event.id]!.count),
                   width: availableWidth / lanes[event.id]!.count - 3,
                   top: _timePosition(event.startTime),
-                  height: math.max(54, event.duration.inMinutes / 60 * 28.5),
+                  height: math.max(72, event.duration.inMinutes / 60 * 28.5),
                   child: EventBlock(
                     event: event,
                     onTap: () => onEventTap(event),

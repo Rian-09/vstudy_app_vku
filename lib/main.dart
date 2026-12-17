@@ -128,7 +128,13 @@ class MyApp extends StatelessWidget {
             event: ModalRoute.of(context)?.settings.arguments as CalendarEvent?,
           ),
           '/calendar/changes': (context) => const ScheduleChangesScreen(),
-          '/voice': (context) => const VoiceAssistantScreen(),
+          '/voice': (context) {
+            final args = ModalRoute.of(context)?.settings.arguments;
+            return VoiceAssistantScreen(
+              autoListenForQuestion:
+                  args is VoiceAssistantRouteArgs && args.autoListenForQuestion,
+            );
+          },
           '/calendar/event-detail': (context) {
             final eventId =
                 ModalRoute.of(context)!.settings.arguments as String;
